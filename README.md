@@ -5,8 +5,8 @@ controller scripts of MPC 3.11. It replaces
 [mpc-launchkey-bridge](../mpc-launchkey-bridge), which had to run on the MPC
 and pose as an Akai MPK.
 
-Work in progress, first step: transport, metronome, quantise, undo, and the
-faders on the track volumes.
+Work in progress: transport, faders and mutes by banks of 8 tracks, Q-Links
+on the encoders, track selection and the Launchkey screen. Pads to come.
 
 ## Controls
 
@@ -17,8 +17,16 @@ faders on the track volumes.
 | Record | Overdub; Shift + Record: record; while recording: record off |
 | Loop, Metronome, Quantise | Toggle, LEDs follow the MPC |
 | Undo | Undo |
-| Faders 1-8 (fader mode "Volume") | Volumes of tracks 1-8 |
+| Faders 1-8 (fader mode "Volume") | Track volumes, by banks of 8 |
 | Fader 9 | Master Out volume |
+| Buttons under faders 1-8 | Mute, in the track colour, flashing when muted |
+| Arm/Select (button 9) | Next bank of 8 tracks, back to 1-8 after the last |
+| Encoders | Q-Links by rows of the MPC grid, from the top (the MPC accelerates fast turns) |
+| Arrows beside the encoders | Rows 1-2 / rows 3-4 |
+| Shift + encoder | Shows the Q-Link and its value without changing it |
+| Track left / right | Previous / next track |
+
+The Launchkey screen shows the Q-Link, the volume or the track being changed.
 
 The script listens to the DAW port only. The MIDI port (keys, custom fader
 modes) stays a plain MIDI device, for playing tracks and for MIDI Learn.
