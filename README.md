@@ -20,10 +20,11 @@ on the encoders, track selection and the Launchkey screen. Pads to come.
 | Faders 1-8 (fader mode "Volume") | Track volumes, by banks of 8 |
 | Fader 9 | Master Out volume |
 | Buttons under faders 1-8 | Mute, in the track colour, flashing when muted |
-| Arm/Select (button 9) | Next bank of 8 tracks, back to 1-8 after the last |
+| Arm/Select (button 9) | Next bank of 8 tracks, then returns, submixes and outputs, then back to tracks 1-8 |
 | Encoders | Q-Links by rows of the MPC grid, from the top (the MPC accelerates fast turns) |
 | Arrows beside the encoders | Rows 1-2 / rows 3-4 |
 | Shift + encoder | Shows the Q-Link and its value without changing it |
+| Encoders 1-4, keyboard encoder mode "Sends" | Sends 1-4 of the selected track |
 | Track left / right | Previous / next track |
 
 The Launchkey screen shows the Q-Link, the volume or the track being changed.

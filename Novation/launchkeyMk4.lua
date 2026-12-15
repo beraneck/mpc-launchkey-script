@@ -8,6 +8,7 @@
 
 local deviceName = "launchkeyMk4";
 local bankListenerId = deviceName .. "Bank";
+local sendsListenerId = deviceName .. "Sends";
 local dawPort = 0;                      -- first output line of the .ini
 
 -- Buttons, channel 0: 127 on press, 0 on release.
@@ -33,6 +34,9 @@ local firstFaderCC = 5;
 local numFaders = 9;
 local firstEncoderCC = 85;
 local numEncoders = 8;
+-- In the keyboard's encoder mode "Sends", the encoders are absolute on these CCs.
+local firstAbsoluteEncoderCC = 21;
+local numSends = 4;
 
 -- "Touch" of an encoder, channel 14: 127 at the start of a turn or on Shift + turn.
 local touchChannel = 14;
@@ -41,6 +45,8 @@ local touchChannel = 14;
 local featureChannel = 6;
 local shiftCC = 63;
 local faderModeCC = 31;
+local encoderModeCC = 30;
+local encoderModeSends = 4;
 local encoderRelativeCC = 69;
 local faderPickupCC = 70;
 local touchEventsCC = 71;
@@ -58,6 +64,7 @@ local off = 0;
 local white = 3;
 local red = 5;
 local green = 21;
+local blue = 41;
 
 -- MPC track colours to Novation palette indexes, taken from Akai's MPK script.
 local mpcPalette = {
@@ -74,6 +81,9 @@ local mpcPalette = {
 local qlinksPerRow = 4;
 local numRows = 4;
 
+-- Stereo outputs of the MPC Live II, Master Out included.
+local numHardwareOutputs = 4;
+
 local timerIntervalMs = 30;
 -- Q-Link values and volumes are read back after the MPC has applied the change.
 local screenDelayMs = 30;
@@ -83,6 +93,9 @@ local screenDelayMs = 30;
 local shift = false;
 local trackBank = 0;
 local qlinkBank = 0;
+local sendsMode = false;
+local boundSends = {};                  -- sends of the selected track, listened to
+local syncSendEncoders;                 -- defined with the sends, called on bank changes
 local boundTracks = {};                 -- properties listened to for the current track bank
 local pendingScreen = nil;              -- function showing the screen, and when
 local pendingScreenAt = 0;
@@ -208,6 +221,10 @@ end
 
 local function paletteIndex(argb)
     local r, g, b = (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF;
+    -- Tracks without a colour, such as some outputs, would light as their nearest colour.
+    if r + g + b == 0 then
+        return white;
+    end
     local best, bestDistance = white, math.huge;
     for _, entry in ipairs(mpcPalette) do
         local c = entry[1];
@@ -220,7 +237,45 @@ local function paletteIndex(argb)
     return best;
 end
 
+local function numTrackBanks()
+    return math.max(1, (mpc.tracks.normalTracks.Count.value + 7) // 8);
+end
+
+-- Returns and submixes in the MPC's order, then the outputs but Master Out, which stays on
+-- fader 9: the banks after the track banks. The MPC lists 16 stereo outputs whatever the
+-- hardware: only the first ones are real.
+local function mixTracks()
+    local tracks, list = mpc.tracks.masterTracks, {};
+    for i = 0, tracks.Count.value - 1 do
+        local kind = tracks[i].Type.value;
+        if kind == "Send" or kind == "Submix" then
+            table.insert(list, tracks[i]);
+        end
+    end
+    local outputs = 0;
+    for i = 0, tracks.Count.value - 1 do
+        if tracks[i].Type.value == "Output" then
+            outputs = outputs + 1;
+            if outputs <= numHardwareOutputs and tracks[i].Name.value ~= "Master Out" then
+                table.insert(list, tracks[i]);
+            end
+        end
+    end
+    return list;
+end
+
+local function numBanks()
+    return numTrackBanks() + (#mixTracks() + 7) // 8;
+end
+
+local function isMixBank()
+    return trackBank >= numTrackBanks();
+end
+
 local function bankTrack(i)
+    if isMixBank() then
+        return mixTracks()[(trackBank - numTrackBanks()) * 8 + i + 1];
+    end
     local index = trackBank * 8 + i;
     if index < mpc.tracks.normalTracks.Count.value then
         return mpc.tracks.normalTracks[index];
@@ -236,10 +291,6 @@ local function masterOut()
         end
     end
     return nil;
-end
-
-local function numTrackBanks()
-    return math.max(1, (mpc.tracks.normalTracks.Count.value + 7) // 8);
 end
 
 -- The buttons under the faders light in the track colour; a muted track flashes.
@@ -259,7 +310,13 @@ local function updateTrackLeds()
     for i = 0, 7 do
         updateMuteLed(i);
     end
-    setLed(armSelectCC, trackBank == 0 and white or green);
+    local colour = green;
+    if trackBank == 0 then
+        colour = white;
+    elseif isMixBank() then
+        colour = blue;
+    end
+    setLed(armSelectCC, colour);
 end
 
 local function unbindTracks()
@@ -283,21 +340,26 @@ local function bindTracks()
         end
     end
     updateTrackLeds();
+    syncSendEncoders();
 end
 
 local function showTrackBank()
-    local first = trackBank * 8 + 1;
-    show("Faders", string.format("Tracks %d-%d", first, first + 7), "");
+    if isMixBank() then
+        show("Faders", "Returns, submixes", "and outputs");
+    else
+        local first = trackBank * 8 + 1;
+        show("Faders", string.format("Tracks %d-%d", first, first + 7), "");
+    end
 end
 
 local function nextTrackBank()
-    trackBank = (trackBank + 1) % numTrackBanks();
+    trackBank = (trackBank + 1) % numBanks();
     bindTracks();
     showTrackBank();
 end
 
 local function onTrackCount()
-    if trackBank >= numTrackBanks() then
+    if trackBank >= numBanks() then
         trackBank = 0;
     end
     bindTracks();
@@ -318,7 +380,14 @@ local function handleFader(index, value)
     local track, title;
     if index < numFaders - 1 then
         track = bankTrack(index);
-        title = string.format("Track %d", trackBank * 8 + index + 1);
+        if track == nil then
+            return;
+        elseif isMixBank() then
+            local titles = { Send = "Return", Submix = "Submix", Output = "Output" };
+            title = titles[track.Type.value];
+        else
+            title = string.format("Track %d", trackBank * 8 + index + 1);
+        end
     else
         track = masterOut();
         title = "Master";
@@ -373,6 +442,111 @@ local function setQLinkBank(bank)
     show("Q-Links", string.format("Enc 1-4: row %d", row), string.format("Enc 5-8: row %d", row + 1));
 end
 
+----------------------------------------- Sends -----------------------------------------------
+
+-- Encoders 1-4 drive the sends of the selected track, when it is a normal track.
+local function selectedTrack()
+    local index = mpc.tracks.currentTrack.Index.value;
+    if index < mpc.tracks.normalTracks.Count.value then
+        return mpc.tracks.normalTracks[index];
+    end
+    return nil;
+end
+
+local function sendProperty(track, n)
+    if track == nil or n > numSends then
+        return nil;
+    end
+    return track["Send" .. n];
+end
+
+local function returnName(n)
+    local tracks, found = mpc.tracks.masterTracks, 0;
+    for i = 0, tracks.Count.value - 1 do
+        if tracks[i].Type.value == "Send" then
+            found = found + 1;
+            if found == n then
+                return tracks[i].Name.value;
+            end
+        end
+    end
+    return string.format("Send %d", n);
+end
+
+local function showSend(n)
+    local track = selectedTrack();
+    local send = sendProperty(track, n);
+    if send ~= nil then
+        show(track.Name.value, returnName(n), string.format("%d %%", math.floor(send.value * 100 + 0.5)));
+    end
+end
+
+-- The encoders are absolute in this mode: the keyboard takes their positions from the
+-- script, so that they do not jump on the first turn.
+local function syncSendEncoder(i)
+    local send = sendProperty(selectedTrack(), i + 1);
+    local position = send ~= nil and math.floor(send.value * 127 + 0.5) or 0;
+    sendCC(controlChannel, firstAbsoluteEncoderCC + i, position);
+end
+
+syncSendEncoders = function()
+    if not sendsMode then
+        return;
+    end
+    for i = 0, numEncoders - 1 do
+        syncSendEncoder(i);
+    end
+end
+
+local function unbindSends()
+    for _, property in ipairs(boundSends) do
+        property:stopListening(sendsListenerId);
+    end
+    boundSends = {};
+end
+
+-- Sends changed on the MPC move the encoders too: listeners on the selected track's sends,
+-- rebound when the selection changes.
+local function bindSends()
+    unbindSends();
+    local track = selectedTrack();
+    for n = 1, numSends do
+        local send = sendProperty(track, n);
+        if send ~= nil then
+            send:listen(function() syncSendEncoder(n - 1) end, sendsListenerId);
+            table.insert(boundSends, send);
+        end
+    end
+    syncSendEncoders();
+end
+
+local function turnSend(i, value)
+    local send = sendProperty(selectedTrack(), i + 1);
+    if send ~= nil then
+        send.value = value / 127;
+        showLater(function() showSend(i + 1) end);
+    end
+end
+
+local function setSendsMode(on)
+    sendsMode = on;
+    if on then
+        setLed(encoderUpCC, off);
+        setLed(encoderDownCC, off);
+        bindSends();
+    else
+        unbindSends();
+        updateQLinkBankLeds();
+    end
+end
+
+local function onSelectedTrack()
+    showLater(showCurrentTrack);
+    if sendsMode then
+        bindSends();
+    end
+end
+
 ----------------------------------------- Routing ---------------------------------------------
 
 local transportCCs = { playCC, stopCC, recordCC, loopCC, metronomeCC, quantiseCC };
@@ -386,9 +560,9 @@ local function handleButton(cc)
         mpc.tracks.currentTrack.Previous();
     elseif cc == trackNextCC then
         mpc.tracks.currentTrack.Next();
-    elseif cc == encoderUpCC then
+    elseif cc == encoderUpCC and not sendsMode then
         setQLinkBank(0);
-    elseif cc == encoderDownCC then
+    elseif cc == encoderDownCC and not sendsMode then
         setQLinkBank(1);
     else
         handleTransport(cc);
@@ -401,9 +575,15 @@ local function handleFeature(cc, value)
         if shift then
             muteKeyboardDisplays();
         end
-    elseif cc == faderModeCC and value == faderModeVolume then
-        muteKeyboardDisplays();
-        updateTrackLeds();
+    elseif cc == faderModeCC then
+        if value == faderModeVolume then
+            muteKeyboardDisplays();
+            updateTrackLeds();
+        end
+    elseif cc == encoderModeCC then
+        setSendsMode(value == encoderModeSends);
+    else
+        print(string.format("launchkeyMk4: feature CC %d = %d", cc, value));
     end
 end
 
@@ -419,15 +599,16 @@ local function scriptCCs()
     for i = 0, 7 do
         add(buttonChannel, firstFaderButtonCC + i);
     end
-    for i = 0, numFaders - 1 do
-        add(controlChannel, firstFaderCC + i);
+    -- Every CC of the control and feature channels: the unknown ones are logged, to learn
+    -- what the keyboard sends in its other modes.
+    for cc = 0, 127 do
+        add(controlChannel, cc);
+        add(featureChannel, cc);
     end
     for i = 0, numEncoders - 1 do
-        add(controlChannel, firstEncoderCC + i);
         add(touchChannel, firstEncoderCC + i);
+        add(touchChannel, firstAbsoluteEncoderCC + i);
     end
-    add(featureChannel, shiftCC);
-    add(featureChannel, faderModeCC);
     return ccs;
 end
 
@@ -439,7 +620,8 @@ local listened = {
     function() return mpc.sequencer.MetronomeEnabled end, updateMetronomeLed,
     function() return mpc.sequencer.quantiser.Enabled end, updateQuantiseLed,
     function() return mpc.tracks.normalTracks.Count end, onTrackCount,
-    function() return mpc.tracks.currentTrack.Index end, function() showLater(showCurrentTrack) end,
+    function() return mpc.tracks.masterTracks.Count end, onTrackCount,
+    function() return mpc.tracks.currentTrack.Index end, onSelectedTrack,
 };
 
 --------------------------- REQUIRED FUNCTIONS -------------------------
@@ -457,11 +639,22 @@ function launchkeyMk4.HandleMIDICC(channel, cc, value)
             if value ~= 64 then
                 turnEncoder(cc - firstEncoderCC, value);
             end
-        else
+        elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
+            if sendsMode then
+                turnSend(cc - firstAbsoluteEncoderCC, value);
+            end
+        elseif cc >= firstFaderCC and cc < firstFaderCC + numFaders then
             handleFader(cc - firstFaderCC, value);
+        else
+            print(string.format("launchkeyMk4: control CC %d = %d", cc, value));
         end
     elseif channel == touchChannel then
-        if value == 127 then
+        if value ~= 127 then
+            return;
+        elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
+            local n = cc - firstAbsoluteEncoderCC + 1;
+            showLater(function() showSend(n) end);
+        else
             local index = qlinkIndex(cc - firstEncoderCC);
             showLater(function() showQLink(index) end);
         end
@@ -487,6 +680,8 @@ function launchkeyMk4.OnLoad()
     shift = false;
     trackBank = 0;
     qlinkBank = 0;
+    sendsMode = false;
+    boundSends = {};
     boundTracks = {};
     pendingScreen = nil;
 
@@ -523,6 +718,7 @@ end
 function launchkeyMk4.OnUnload()
     launchkeyMk4.timer.Stop();
     unbindTracks();
+    unbindSends();
     for i = 1, #listened, 2 do
         listened[i]():stopListening(deviceName);
     end
