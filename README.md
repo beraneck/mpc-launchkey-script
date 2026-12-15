@@ -5,47 +5,107 @@ controller scripts of MPC 3.11. It replaces
 [mpc-launchkey-bridge](../mpc-launchkey-bridge), which had to run on the MPC
 and pose as an Akai MPK.
 
-Work in progress: transport, faders and mutes by banks of 8 tracks, Q-Links
-on the encoders, sends, pads in three modes, track selection and the Launchkey
-screen.
+It drives the MPC transport, mixer, Q-Links, pads and clips from the
+Launchkey, and follows the modes chosen on the keyboard.
 
-## Controls
+## Transport and buttons
 
 | Launchkey | MPC |
 | --- | --- |
 | Play | Play / stop |
 | Stop | Stop (only while playing) |
 | Record | Overdub; Shift + Record: record; while recording: record off |
-| Loop, Metronome, Quantise | Toggle, LEDs follow the MPC |
+| Loop, Metronome, Quantise | Toggle; the LEDs follow the MPC |
 | Undo | Undo |
 | Track left / right | Previous / next track |
-| Faders 1-8 (fader mode "Volume") | Volumes, by banks of 8 |
-| Fader 9 | Master Out volume |
-| Buttons under faders 1-8 | Mute, in the track colour, flashing when muted |
-| Arm/Select (button 9) | Next bank of 8 tracks, then returns, submixes and outputs, then back to tracks 1-8 |
 
-The encoders and pads follow the modes chosen on the keyboard (Shift + pads 1-8 for the
-encoders, Shift + pads 9-16 for the pads). The script renames some of them on the keyboard's
-screen.
+## Faders and track banks
+
+| Launchkey | MPC |
+| --- | --- |
+| Faders 1-8 (fader mode "Volume") | Volumes of the 8 tracks of the bank |
+| Fader 9 | Master Out volume |
+| Buttons under faders 1-8 | Mute, in the track colour, flashing when muted; white for a track without colour |
+| Arm/Select (button 9) | Next bank |
+
+Arm/Select steps through the banks of 8 tracks, then the returns, submixes and
+outputs, then back to tracks 1-8. Its colour shows where the faders are:
+white on tracks 1-8, green on the other track banks, blue on returns,
+submixes and outputs. Only the first 4 outputs are listed, Master Out being on
+fader 9.
+
+The screen shows the track and its volume in dB while a fader moves.
+
+## Encoders
+
+The encoders follow the mode chosen on the keyboard (Shift + pads 1-8). The
+script renames the modes on the keyboard's screen.
 
 | Keyboard mode | Shown as | MPC |
 | --- | --- | --- |
-| Encoders "Plugin" | Q-Links | Q-Links by rows of the MPC grid, from the top (the MPC accelerates fast turns); arrows beside the encoders: rows 1-2 / 3-4; Shift + encoder shows the Q-Link without changing it |
-| Encoders "Mixer" | Pan | Pan of the 8 tracks of the fader bank |
-| Encoders "Sends" | Sends | Encoders 1-4: sends 1-4 of the selected track |
-| Encoders "Transport", custom modes | | Not used by the script |
-| Pads "Drum" | MPC Pads | The 16 MPC pads in two 4x2 blocks, in the MPC colours (set at load); arrows left of the pads: pad bank A-H |
-| Pads "DAW" | Tracks, Mute/Solo, Clip launch, Scenes | Arrows left of the pads switch between them |
-| | Tracks | Top row: select the tracks of the fader bank; bottom row: rec arm |
-| | Mute/Solo | Top row: mute, bottom row: solo, on the tracks of the fader bank (returns and submixes included) |
-| | Clip launch | 8 x 2 clips, shown on the MPC clip matrix, pulsing when playing; buttons right of the pads launch the top / bottom row |
-| | Scenes | 16 rows of clips from the top of the MPC's clip matrix view, 1-8 on the top row |
-| Pads "User Chords", "Arp Pattern", "Chord Map", custom modes | | The keyboard's own modes, played as plain MIDI |
+| Plugin | Q-Links | The 16 Q-Links, by rows of the MPC grid from the top; arrows beside the encoders: rows 1-2 / 3-4 |
+| Mixer | Pan | Pan of the 8 tracks of the fader bank |
+| Sends | Sends | Encoders 1-4: sends 1-4 of the selected track |
+| Transport, custom modes | | Not used by the script |
 
-The Launchkey screen shows the Q-Link, the volume or the track being changed.
+- Touching an encoder shows its target and value on the screen; Shift + turn
+  shows the Q-Link without changing it.
+- The MPC accelerates fast turns of the Q-Links by itself and stays precise
+  on slow ones.
+- In Mixer and Sends the keyboard takes the current value of the MPC: no jump
+  on the first turn.
+
+## Pads
+
+The pads follow the mode chosen on the keyboard (Shift + pads 9-16).
+
+| Keyboard mode | Shown as | MPC |
+| --- | --- | --- |
+| Drum | MPC Pads | The 16 MPC pads, in two 4x2 blocks, in the MPC pad colours |
+| DAW | Tracks, Mute/Solo, Clip launch, Scenes | Four modes, chosen with the arrows left of the pads |
+| User Chords, Arp Pattern, Chord Map, custom modes | | The keyboard's own modes, played as plain MIDI |
+
+### Drum
+
+- The pads play the bank selected on the MPC. The arrows left of the pads
+  choose the bank A-H, shown on the screen; an arrow is lit only while it
+  leads to another bank.
+- The colours follow the MPC pads. In this mode the keyboard only takes its
+  own palette: the script picks the nearest colour, so hits do not brighten
+  the pads.
+
+### DAW
+
+| Mode | Top row | Bottom row |
+| --- | --- | --- |
+| Tracks | Select the tracks of the fader bank, white when selected | Rec arm, flashing red when armed |
+| Mute/Solo | Mute, flashing when muted | Solo, dim when off, pulsing yellow when on |
+| Clip launch | Clips of row 1 | Clips of row 2 |
+| Scenes | Scenes 1-8 | Scenes 9-16 |
+
+- **Tracks** follows the fader bank and stays dark on returns, submixes and
+  outputs, which cannot be armed.
+- **Mute/Solo** follows the fader bank, returns, submixes and outputs included.
+- **Clip launch** shows its 8 x 2 window on the MPC clip matrix, labelled
+  "Launchkey". Clips pulse when playing and flash when about to start or stop;
+  recording is red. The buttons right of the pads launch the top / bottom
+  row.
+- **Scenes** launches the first 16 rows of the clip matrix view, in the row
+  colours, pulsing when playing.
+
+The colours of the DAW modes are sent in RGB, with a gamma of 3 for the
+keyboard's LEDs.
+
+## Keyboard and MIDI port
 
 The script listens to the DAW port only. The MIDI port (keys, custom fader
 modes) stays a plain MIDI device, for playing tracks and for MIDI Learn.
+
+## Known issues
+
+- The MPC application crashed twice (segmentation fault, same place both
+  times) during the tests of the pad modes. The cause is not found yet.
+- The Unverified Controller Scripts option is experimental in MPC 3.11.
 
 ## Install
 
