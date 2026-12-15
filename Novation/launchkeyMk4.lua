@@ -255,6 +255,11 @@ end
 
 local function paletteIndex(argb)
     local r, g, b = (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF;
+    -- Match on the hue: dimmed colours, such as unlit MPC pads, scaled to full brightness.
+    local top = math.max(r, g, b);
+    if top > 0 then
+        r, g, b = r * 255 // top, g * 255 // top, b * 255 // top;
+    end
     -- Tracks without a colour, such as some outputs, would light as their nearest colour.
     if r + g + b == 0 then
         return white;
@@ -666,9 +671,11 @@ local function showPad(note, look, argb, drum)
     local channel = drum and drumChannel or padChannel;
     if look == "off" then
         midiOut.SendMIDINoteOn(channel, note, 0, dawPort);
-    elseif look == "rgb" then
-        -- palette first, in case the pad does not take the RGB message
+    elseif look == "rgb" and drum then
+        -- The Drum mode takes no RGB message: nearest palette colour.
         midiOut.SendMIDINoteOn(channel, note, paletteIndex(argb), dawPort);
+    elseif look == "rgb" then
+        -- No palette note before it: the MPC sends notes after SysEx, and it would win.
         sendSysex(0x01, 0x43, note, ledLevel(argb >> 16), ledLevel(argb >> 8), ledLevel(argb));
     elseif look == "flash" then
         midiOut.SendMIDINoteOn(channel, note, 0, dawPort);
