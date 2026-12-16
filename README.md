@@ -1,7 +1,7 @@
 # mpc-launchkey-script
 
-An MPC controller script for the Novation **Launchkey 61 MK4**, using the custom
-controller scripts of MPC 3.11.
+An MPC controller script for the Novation **Launchkey MK4** (tested on the
+61), using the custom controller scripts of MPC 3.11.
 
 It drives the MPC transport, mixer, Q-Links, pads and clips from the
 Launchkey, and follows the modes chosen on the keyboard.
