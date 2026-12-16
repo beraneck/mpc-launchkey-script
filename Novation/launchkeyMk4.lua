@@ -1068,7 +1068,17 @@ end
 function launchkeyMk4.HandleMIDISysex(sysexChars)
 end
 
+-- Calls into MPC while a popup is open can crash it (open-mpc/mpc-controllers,
+-- docs/limitations.md): the next tick catches up.
+local function popupOpen()
+    local popup = mpc.engineMode.GetCurrentPopup();
+    return popup ~= "No Popup";
+end
+
 function launchkeyMk4.HandleTimer()
+    if popupOpen() then
+        return;
+    end
     pollPads();
     if pendingScreen ~= nil and elapsedSince(pendingScreenSince) >= screenDelayMs then
         local fn = pendingScreen;
