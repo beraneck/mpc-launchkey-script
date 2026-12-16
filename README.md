@@ -1,6 +1,6 @@
 # mpc-launchkey-script
 
-An MPC controller script for the Novation **Launchkey MK4**, using the custom
+An MPC controller script for the Novation **Launchkey 61 MK4**, using the custom
 controller scripts of MPC 3.11.
 
 It drives the MPC transport, mixer, Q-Links, pads and clips from the
@@ -122,7 +122,9 @@ scripts/install.sh <mpc-address>
 
 To reload after a change, turn Unverified Controller Scripts off and on.
 
-Only the Linux port name of the 61-key model is listed in the `.ini`.
+Only the 61-key model was tested. The `.ini` also lists the port names of the
+25, 37 and 49, guessed from the 61's: the 49 has the same controls, the 25
+and 37 have no faders, so the fader and mute features do nothing there.
 
 ## Reference
 
