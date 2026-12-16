@@ -1,9 +1,7 @@
 # mpc-launchkey-script
 
 An MPC controller script for the Novation **Launchkey MK4**, using the custom
-controller scripts of MPC 3.11. It replaces
-[mpc-launchkey-bridge](../mpc-launchkey-bridge), which had to run on the MPC
-and pose as an Akai MPK.
+controller scripts of MPC 3.11.
 
 It drives the MPC transport, mixer, Q-Links, pads and clips from the
 Launchkey, and follows the modes chosen on the keyboard.
@@ -121,7 +119,6 @@ scripts/install.sh <mpc-address>
 ```
 
 To reload after a change, turn Unverified Controller Scripts off and on.
-Stop the bridge first if it is installed: both drive the DAW port.
 
 Only the Linux port name of the 61-key model is listed in the `.ini`.
 

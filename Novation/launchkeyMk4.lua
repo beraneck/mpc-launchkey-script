@@ -465,8 +465,8 @@ local function showQLink(index)
     show(string.format("Q-Link %d", index + 1), qlink.TargetName.value, qlink.ValueString.value);
 end
 
--- Relative value (pivot 64) to a signed step. Twist works on the 0-127 knob position: the
--- bridge's acceleration, made for the MPK's smaller steps, made the Q-Links jump.
+-- Relative value (pivot 64) to a signed step, without acceleration: Twist works on the 0-127
+-- knob position and the MPC already speeds up fast turns, so a larger step made the Q-Links jump.
 local function step(value)
     return value - 64;
 end

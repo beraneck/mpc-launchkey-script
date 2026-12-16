@@ -12,8 +12,4 @@ ssh "root@$mpc" "mkdir -p '$dest'"
 for f in launchkeyMk4.ini launchkeyMk4.lua; do
     ssh "root@$mpc" "cat > '$dest/$f'" < "$src/$f"
 done
-
-if ssh "root@$mpc" 'systemctl is-active --quiet lkbridge'; then
-    echo "Warning: the lkbridge service is running and also drives the Launchkey DAW port."
-fi
 echo "Installed in $dest. Turn Unverified Controller Scripts off and on to reload."
