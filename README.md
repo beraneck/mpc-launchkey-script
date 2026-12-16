@@ -102,7 +102,9 @@ modes) stays a plain MIDI device, for playing tracks and for MIDI Learn.
 ## Known issues
 
 - The MPC application crashed twice (segmentation fault, same place both
-  times) during the tests of the pad modes. The cause is not found yet.
+  times) during the tests of the pad modes. The script now waits while an
+  MPC popup is open, a known cause of crashes, but the cause of these two
+  is not confirmed.
 - The Unverified Controller Scripts option is experimental in MPC 3.11.
 
 ## Install
