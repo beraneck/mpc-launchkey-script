@@ -84,6 +84,26 @@ instruments from the pads and keys of the MPC, the Launchkey one from its keys.
 | 16 levels, note repeat, full level | MPC buttons through `mappings.controlSurface` | Buttons |
 | Pad colours with brightness | `pads.LightRGBColor`, `LightBrightness` | Already possible in DAW; the Drum mode takes only the palette |
 
+## Smaller Launchkey models
+
+The `.ini` lists the 25, 37 and 49, untested. Novation's programmer's guide
+(v2) covers all four with the same protocol, but the faders and their mode
+are "Launchkey 49/61 only": on the 25 and 37 the tracks have no volume
+control.
+
+- Encoders in "Mixer" mode: volume of the 8 tracks of the bank on the 25 and
+  37, pan on the encoder arrows, like the Q-Link rows in "Plugin". The guide
+  gives "Mixer" a single set of CCs, without volume or pan pages: the script
+  chooses.
+- The script does not know which port name matched: ask the keyboard with a
+  MIDI identity request (`F0 7E 7F 06 01 F7`) on load and read the model in
+  `HandleMIDISysex`. The guide does not document this request: check the
+  reply on a device. SysEx into a script breaks on bytes 0x0A, 0x0D, 0x27 and
+  0x5C (open-mpc/mpc-controllers, `docs/limitations.md`), which the firmware
+  version in the reply may contain: read only the model bytes.
+- The Launchkey Mini MK4 uses another SysEx header (`02 13` instead of
+  `02 14`), so the screen and the pad colours would need both.
+
 ## Settings
 
 - A settings block at the top of the script: number of outputs (external
