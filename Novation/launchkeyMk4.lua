@@ -132,9 +132,15 @@ local boundSends = {};                  -- sends of the selected track, listened
 local syncEncoders;                     -- defined with the encoders, called on bank changes
 local boundTracks = {};                 -- properties listened to for the current track bank
 local pendingScreen = nil;              -- function showing the screen, and when
-local pendingScreenAt = 0;
+local pendingScreenSince = 0;
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
+
+-- timer.Now() is truncated to 32 bits and turns negative for 25 days out of 50: a plain
+-- difference with an earlier reading can stay negative.
+local function elapsedSince(time)
+    return (launchkeyMk4.timer.Now() - time) & 0xFFFFFFFF;
+end
 
 local function sendCC(channel, cc, value)
     launchkeyMk4.midiOut.SendMIDICC(channel, cc, value, dawPort);
@@ -177,7 +183,7 @@ end
 
 local function showLater(fn)
     pendingScreen = fn;
-    pendingScreenAt = launchkeyMk4.timer.Now() + screenDelayMs;
+    pendingScreenSince = launchkeyMk4.timer.Now();
 end
 
 -- The keyboard's own displays for faders and encoders: "show on change" off, the script
@@ -923,9 +929,8 @@ local function pressPad(note)
 end
 
 local function pollPads()
-    local now = launchkeyMk4.timer.Now();
-    if now - lastPadPoll >= padPollMs then
-        lastPadPoll = now;
+    if elapsedSince(lastPadPoll) >= padPollMs then
+        lastPadPoll = launchkeyMk4.timer.Now();
         showPads();
     end
 end
@@ -1065,7 +1070,7 @@ end
 
 function launchkeyMk4.HandleTimer()
     pollPads();
-    if pendingScreen ~= nil and launchkeyMk4.timer.Now() - pendingScreenAt >= 0 then
+    if pendingScreen ~= nil and elapsedSince(pendingScreenSince) >= screenDelayMs then
         local fn = pendingScreen;
         pendingScreen = nil;
         fn();
