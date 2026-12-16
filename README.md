@@ -105,7 +105,9 @@ modes) stays a plain MIDI device, for playing tracks and for MIDI Learn.
   times) during the tests of the pad modes. The script now waits while an
   MPC popup is open, a known cause of crashes, but the cause of these two
   is not confirmed.
-- The Unverified Controller Scripts option is experimental in MPC 3.11.
+- The Unverified Controller Scripts option is experimental in MPC 3.11. After
+  a crash, MPC switches the experimental enhancements off: turn the option on
+  again.
 
 ## Install
 
@@ -113,8 +115,13 @@ On the MPC (3.11 or later): Menu > Preferences > Enhancements, turn on
 **Enable Enhancements**, then **Unverified Controller Scripts**.
 
 Copy `Novation/launchkeyMk4.ini` and `Novation/launchkeyMk4.lua` into
-`MPC Documents/Devices/Novation/` on the internal storage. With developer mode
-(root SSH):
+`MPC Documents/Devices/Novation/` on the internal storage. The easiest way is
+the **Network file sharing** enhancement of MPC 3.11 (beta). The MPC is not
+listed in the computer's network browser: connect to `smb://<mpc-address>`
+(`\\<mpc-address>` on Windows), user `mpc` and the password set in
+Preferences. The internal storage is the `SDCard` share on a Live II.
+
+With developer mode (root SSH):
 
 ```sh
 scripts/install.sh <mpc-address>
