@@ -9,7 +9,8 @@ Launchkey, and follows the modes chosen on the keyboard.
 The same script drives the **Launchkey Mini MK4** (tried on the 25), which has
 no faders: the fader and mute features do nothing there. The Mini support
 comes from [sd88me](https://github.com/sd88me)'s work: its port names, SysEx
-header and encoder handling.
+header and encoder handling, as does the idea of the abbreviated list of the
+encoders' targets on the screen.
 
 ## Transport and buttons
 
@@ -51,6 +52,10 @@ script renames the modes on the keyboard's screen.
 | Sends | Sends | Encoders 1-4: sends 1-4 of the selected track |
 | Transport, custom modes | | Not used by the script |
 
+- In Plugin, Mixer and Sends the screen lists what the 8 encoders drive,
+  abbreviated: the Q-Links of the bank, the tracks of the bank or the returns
+  ("Q-Links 3/6", "Pan 9-16", "Sends: Piano"). It follows the MPC when its
+  screen, plugin tab, track bank or selected track changes.
 - Touching an encoder shows its target and value on the screen; Shift + turn
   shows the Q-Link without changing it.
 - The MPC accelerates fast turns of the Q-Links by itself and stays precise
