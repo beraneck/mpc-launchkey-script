@@ -6,6 +6,11 @@ An MPC controller script for the Novation **Launchkey MK4** (tested on the
 It drives the MPC transport, mixer, Q-Links, pads and clips from the
 Launchkey, and follows the modes chosen on the keyboard.
 
+The same script drives the **Launchkey Mini MK4** (tried on the 25), which has
+no faders: the fader and mute features do nothing there. The Mini support
+comes from [sd88me](https://github.com/sd88me)'s work: its port names, SysEx
+header and encoder handling.
+
 ## Transport and buttons
 
 | Launchkey | MPC |
@@ -41,7 +46,7 @@ script renames the modes on the keyboard's screen.
 
 | Keyboard mode | Shown as | MPC |
 | --- | --- | --- |
-| Plugin | Q-Links | The 16 Q-Links, by rows of the MPC grid from the top; arrows beside the encoders: rows 1-2 / 3-4 |
+| Plugin | Q-Links | The 16 Q-Links, 8 at a time, in one of six banks (see below) |
 | Mixer | Pan | Pan of the 8 tracks of the fader bank |
 | Sends | Sends | Encoders 1-4: sends 1-4 of the selected track |
 | Transport, custom modes | | Not used by the script |
@@ -52,6 +57,27 @@ script renames the modes on the keyboard's screen.
   on slow ones.
 - In Mixer and Sends the keyboard takes the current value of the MPC: no jump
   on the first turn.
+
+### Q-Link banks
+
+The MPC lays its 16 Q-Links out in rows or in columns depending on the screen,
+and on plugin screens depending on the tab. The script cannot tell which, so
+the arrows beside the encoders step through six banks, two for each layout.
+
+**To see the layout of the current screen, hold the Q-Link button of the
+MPC**: its Q-Link window shows the 16 Q-Links in their grid. Then pick the
+matching bank with the arrows.
+
+| Bank | Keyboard screen | Encoders 1-4 / 5-8 | For example |
+| --- | --- | --- | --- |
+| 1, 2 | Rows bottom-up | Rows 1-2, rows 3-4 | Main screen; AIR Multiband Filterbank |
+| 3, 4 | Rows top-down | Rows 4-3, rows 2-1 | Fabric, Fabric Piano, Studio Strings, Mellotron, Jura |
+| 5, 6 | Columns | Columns 1-2, columns 3-4 | Sample edit; Stage Piano, OPx-4, Hype, AIR Reverb Pro and most effects |
+
+Rows and columns are numbered as on the MPC: row 1 is the bottom row
+(Q-Links 1-4), column 1 the left one, each column read from the top. On
+plugin screens, the layout applies to the Q-Links in Screen mode. Organ and
+Jura change layout from one tab to another.
 
 ## Pads
 

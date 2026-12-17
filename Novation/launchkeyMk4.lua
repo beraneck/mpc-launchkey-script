@@ -1,8 +1,9 @@
 -----------------------------------------------------------------------------------------------
 -- launchkeyMk4.lua
 --
--- Novation Launchkey MK4 in DAW mode: transport, faders and mutes by banks of 8 tracks,
--- the encoders and pads following the keyboard's own modes, and the Launchkey screen.
+-- Novation Launchkey MK4 and Launchkey Mini MK4 in DAW mode: transport, faders and mutes by
+-- banks of 8 tracks, the encoders and pads following the keyboard's own modes, and the
+-- Launchkey screen. The Mini has no faders: the fader features do nothing there.
 -- Channels are zero-based.
 -----------------------------------------------------------------------------------------------
 
@@ -78,7 +79,12 @@ local faderModeVolume = 1;
 local dawModeChannel = 15;
 local dawModeNote = 12;
 
-local sysexHeader = string.char(0x00, 0x20, 0x29, 0x02, 0x14);
+-- Product ID 0x14 for the full-size MK4, 0x13 for the Mini. The script does not know which
+-- one is plugged in: it sends both, and each keyboard ignores the other's.
+local sysexHeaders = {
+    string.char(0x00, 0x20, 0x29, 0x02, 0x14),
+    string.char(0x00, 0x20, 0x29, 0x02, 0x13),
+};
 local screenStationary = 0x20;
 local screenTemporary = 0x21;
 -- Names the keyboard shows for its modes (empty: its own name).
@@ -101,10 +107,13 @@ local mpcPalette = {
     { 0xFF0077, 57 }, { 0x29B574, 77 },
 };
 
--- The MPC numbers its Q-Link grid from the bottom row up. The encoders follow it from the
--- top: encoders 1-4 on the top row, 5-8 on the next; the down arrow moves to rows 3 and 4.
+-- The MPC lays its 16 Q-Links out three ways, per screen or plugin tab ("Bank Direction" in
+-- a plugin's Q-Links.json): by rows from the bottom (Q-Links 1-4 first), by rows from the top
+-- (13-16 first) or by columns (13, 9, 5, 1 first, top to bottom). The script cannot tell which,
+-- so the arrows beside the encoders step through six banks of 8, two for each layout.
 local qlinksPerRow = 4;
 local numRows = 4;
+local numQLinkBanks = 6;
 
 -- Stereo outputs of the MPC Live II, Master Out included.
 local numHardwareOutputs = 4;
@@ -133,6 +142,7 @@ local syncEncoders;                     -- defined with the encoders, called on 
 local boundTracks = {};                 -- properties listened to for the current track bank
 local pendingScreen = nil;              -- function showing the screen, and when
 local pendingScreenSince = 0;
+local shownText = nil;                  -- last text of show(), to bring it back without a blink
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
 
@@ -155,21 +165,33 @@ local function setLedFlash(cc, colour)
     sendCC(flashChannel, cc, colour);
 end
 
+local function sendSysexBody(body)
+    for _, header in ipairs(sysexHeaders) do
+        launchkeyMk4.midiOut.SendMIDISysex(header .. body, dawPort);
+    end
+end
+
 local function sendSysex(...)
-    launchkeyMk4.midiOut.SendMIDISysex(sysexHeader .. string.char(...), dawPort);
+    sendSysexBody(string.char(...));
 end
 
 ----------------------------------------- Screen ----------------------------------------------
 
 local function screenText(target, line, text)
     local clean = string.gsub(string.sub(text or "", 1, 53), "[^\32-\126]", "?");
-    launchkeyMk4.midiOut.SendMIDISysex(
-        sysexHeader .. string.char(0x06, target, line) .. clean, dawPort);
+    sendSysexBody(string.char(0x06, target, line) .. clean);
 end
 
 -- Three lines on the temporary display, which fades after the keyboard's timeout; the same
 -- text on the stationary display, which stays.
 local function show(title, name, value)
+    local text = table.concat({ tostring(title), tostring(name), tostring(value) }, "\n");
+    if text == shownText then
+        -- Shift + turn sends a touch at every step: only keep the same text up.
+        sendSysex(0x04, screenTemporary, 0x7F);
+        return;
+    end
+    shownText = text;
     -- A temporary display already up does not refresh: cancel it first.
     sendSysex(0x04, screenTemporary, 0x00);
     for _, target in ipairs({ screenStationary, screenTemporary }) do
@@ -456,13 +478,63 @@ end
 ----------------------------------------- Q-Links ---------------------------------------------
 
 local function qlinkIndex(encoder)
-    local rowFromTop = qlinkBank * 2 + encoder // qlinksPerRow;
-    return (numRows - 1 - rowFromTop) * qlinksPerRow + encoder % qlinksPerRow;
+    local line = (qlinkBank % 2) * 2 + encoder // qlinksPerRow;
+    local position = encoder % qlinksPerRow;
+    if qlinkBank < 2 then
+        return line * qlinksPerRow + position;
+    elseif qlinkBank < 4 then
+        return (numRows - 1 - line) * qlinksPerRow + position;
+    end
+    return (numRows - 1 - position) * qlinksPerRow + line;
 end
 
+-- Width of a bold line of the screen, in capitals: the font is proportional, so the other
+-- characters count for less (estimates, set by eye on the keyboard).
+local boldLineWidth = 13;
+
+local function charWidth(c)
+    if string.find(c, "[ il.,:;'!|]") then
+        return 0.4;
+    elseif string.find(c, "%l") then
+        return 0.75;
+    end
+    return 1;
+end
+
+-- The longest start of text that fits on a bold line, cut at a space when it can be.
+local function fitLine(text)
+    local width, last, space = 0, 0, nil;
+    for k = 1, #text do
+        local c = string.sub(text, k, k);
+        width = width + charWidth(c);
+        if width > boldLineWidth then
+            break;
+        end
+        last = k;
+        if c == " " then
+            space = k;
+        end
+    end
+    if last == #text then
+        return text, "";
+    elseif space ~= nil then
+        return string.sub(text, 1, space - 1), string.sub(text, space + 1);
+    end
+    return string.sub(text, 1, last), string.sub(text, last + 1);
+end
+
+-- A name over two bold lines; what does not fit is dropped.
+local function wrapName(name)
+    local first, rest = fitLine(name);
+    local second = fitLine(rest);
+    return first, second;
+end
+
+-- The number and the value on the light line, the name on the two bold ones.
 local function showQLink(index)
     local qlink = mpc.controlSurface.qlinks[index];
-    show(string.format("Q-Link %d", index + 1), qlink.TargetName.value, qlink.ValueString.value);
+    local first, second = wrapName(qlink.TargetName.value or "");
+    show(string.format("Q-Link %d  %s", index + 1, qlink.ValueString.value or ""), first, second);
 end
 
 -- Relative value (pivot 64) to a signed step, without acceleration: Twist works on the 0-127
@@ -481,15 +553,23 @@ local function turnEncoder(encoder, value)
 end
 
 local function updateQLinkBankLeds()
-    setLed(encoderUpCC, qlinkBank == 1 and white or off);
-    setLed(encoderDownCC, qlinkBank == 0 and white or off);
+    setLed(encoderUpCC, qlinkBank > 0 and white or off);
+    setLed(encoderDownCC, qlinkBank < numQLinkBanks - 1 and white or off);
 end
 
 local function setQLinkBank(bank)
     qlinkBank = bank;
     updateQLinkBankLeds();
-    local row = bank * 2 + 1;
-    show("Q-Links", string.format("Enc 1-4: row %d", row), string.format("Enc 5-8: row %d", row + 1));
+    -- Rows and columns as the MPC numbers them (row 1: Q-Links 1-4), encoders 1-4 first.
+    local layouts = { "Rows bottom-up", "Rows top-down", "Columns" };
+    local first, second = qlinkIndex(0), qlinkIndex(4);
+    local lines;
+    if bank < 4 then
+        lines = string.format("Rows %d-%d", first // qlinksPerRow + 1, second // qlinksPerRow + 1);
+    else
+        lines = string.format("Columns %d-%d", first % qlinksPerRow + 1, second % qlinksPerRow + 1);
+    end
+    show(string.format("Q-Links %d/%d", bank + 1, numQLinkBanks), layouts[bank // 2 + 1], lines);
 end
 
 ----------------------------------------- Pan and sends ---------------------------------------
@@ -565,8 +645,19 @@ local function syncEncoder(i)
     sendCC(controlChannel, firstAbsoluteEncoderCC + i, position);
 end
 
+-- The Mini ignores the request for relative encoders and stays absolute in Plugin mode: the
+-- script keeps its encoders in the middle and reads each turn as a step from there.
+local function centreEncoders()
+    for i = 0, numEncoders - 1 do
+        sendCC(controlChannel, firstAbsoluteEncoderCC + i, 64);
+    end
+end
+
 syncEncoders = function()
-    if encoderMode ~= encoderModeMixer and encoderMode ~= encoderModeSends then
+    if encoderMode == encoderModePlugin then
+        centreEncoders();
+        return;
+    elseif encoderMode ~= encoderModeMixer and encoderMode ~= encoderModeSends then
         return;
     end
     for i = 0, numEncoders - 1 do
@@ -596,6 +687,13 @@ local function bindSends()
 end
 
 local function turnAbsoluteEncoder(i, value)
+    if encoderMode == encoderModePlugin then
+        if value ~= 64 then
+            turnEncoder(i, value);
+            sendCC(controlChannel, firstAbsoluteEncoderCC + i, 64);
+        end
+        return;
+    end
     local property = encoderProperty(i);
     if property ~= nil then
         property.value = value / 127;
@@ -956,9 +1054,9 @@ local function handleButton(cc)
             and dawPadMode == dawPadModeClips then
         launchkeyMk4.clipMatrixAperture.TriggerRow(cc == sceneTopCC and 0 or 1);
     elseif cc == encoderUpCC and encoderMode == encoderModePlugin then
-        setQLinkBank(0);
+        setQLinkBank(math.max(qlinkBank - 1, 0));
     elseif cc == encoderDownCC and encoderMode == encoderModePlugin then
-        setQLinkBank(1);
+        setQLinkBank(math.min(qlinkBank + 1, numQLinkBanks - 1));
     else
         handleTransport(cc);
     end
@@ -1051,12 +1149,14 @@ function launchkeyMk4.HandleMIDICC(channel, cc, value)
     elseif channel == touchChannel then
         if value ~= 127 then
             return;
+        elseif encoderMode == encoderModePlugin then
+            -- CC 85-92 on the full-size MK4, CC 21-28 on the Mini.
+            local first = cc >= firstEncoderCC and firstEncoderCC or firstAbsoluteEncoderCC;
+            local index = qlinkIndex(cc - first);
+            showLater(function() showQLink(index) end);
         elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
             local i = cc - firstAbsoluteEncoderCC;
             showLater(function() showEncoder(i) end);
-        elseif encoderMode == encoderModePlugin then
-            local index = qlinkIndex(cc - firstEncoderCC);
-            showLater(function() showQLink(index) end);
         end
     elseif channel == featureChannel then
         handleFeature(cc, value);
@@ -1099,6 +1199,7 @@ function launchkeyMk4.OnLoad()
     lastPadPoll = 0;
     boundTracks = {};
     pendingScreen = nil;
+    shownText = nil;
 
     launchkeyMk4.midiOut.SendMIDINoteOn(dawModeChannel, dawModeNote, 127, dawPort);
     sendCC(featureChannel, encoderRelativeCC, 127);
@@ -1110,6 +1211,7 @@ function launchkeyMk4.OnLoad()
     sendCC(featureChannel, drumTakeoverCC, 1);
     sendCC(featureChannel, padModeCC, padModeDrum);
     sendCC(featureChannel, encoderModeCC, encoderModePlugin);
+    centreEncoders();
     muteKeyboardDisplays();
     showModeNames();
 
