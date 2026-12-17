@@ -103,8 +103,9 @@ local mpcPalette = {
     { 0xFF0077, 57 }, { 0x29B574, 77 },
 };
 
--- The MPC numbers its Q-Link grid from the bottom row up. The encoders follow it from the
--- top: encoders 1-4 on the top row, 5-8 on the next; the down arrow moves to rows 3 and 4.
+-- The 16 Q-Links of the MPC are 4 pages of 4 knobs: page 1 is Q-Links 12, 8, 4, 0, page 2 is
+-- 13, 9, 5, 1, page 3 is 14, 10, 6, 2 and page 4 is 15, 11, 7, 3 (the order of the MPC screen).
+-- Encoders 1-4 drive one page and encoders 5-8 the next; the down arrow moves to pages 3 and 4.
 local qlinksPerRow = 4;
 local numRows = 4;
 
@@ -135,6 +136,9 @@ local syncEncoders;                     -- defined with the encoders, called on 
 local boundTracks = {};                 -- properties listened to for the current track bank
 local pendingScreen = nil;              -- function showing the screen, and when
 local pendingScreenSince = 0;
+local overviewPolled = 0;
+local temporaryShownAt = nil;          -- when the single Q-Link went up, to hide it early
+local overviewShown = nil;              -- Q-Link list on the stationary display, to send changes only
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
 
@@ -181,6 +185,24 @@ local function show(title, name, value)
         screenText(target, 2, value);
     end
     sendSysex(0x04, screenTemporary, 0x7F);
+    overviewShown = nil;
+end
+
+-- Q-Link mode: the stationary display always lists the 8 labels of the rows the encoders drive;
+-- the temporary display (a turn or a touch) shows one Q-Link and fades back to the list.
+-- How long the single Q-Link stays up after the last turn or touch (the keyboard's own timeout
+-- is longer and cannot be set from the script).
+local temporaryStayMs = 1000;
+local overviewWidth = 14;               -- bold lines of the Mini screen: a little under 15 capitals
+
+local function showTemporary(title, name, value)
+    sendSysex(0x04, screenTemporary, 0x00);
+    sendSysex(0x04, screenTemporary, 0x02);
+    screenText(screenTemporary, 0, title);
+    screenText(screenTemporary, 1, name);
+    screenText(screenTemporary, 2, value);
+    sendSysex(0x04, screenTemporary, 0x7F);
+    temporaryShownAt = launchkeyMiniMk4.timer.Now();
 end
 
 local function showLater(fn)
@@ -458,13 +480,160 @@ end
 ----------------------------------------- Q-Links ---------------------------------------------
 
 local function qlinkIndex(encoder)
-    local rowFromTop = qlinkBank * 2 + encoder // qlinksPerRow;
-    return (numRows - 1 - rowFromTop) * qlinksPerRow + encoder % qlinksPerRow;
+    local page = qlinkBank * 2 + encoder // qlinksPerRow;
+    return (numRows - 1 - encoder % qlinksPerRow) * qlinksPerRow + page;
 end
 
 local function showQLink(index)
     local qlink = mpc.controlSurface.qlinks[index];
-    show(string.format("Q-Link %d", index + 1), qlink.TargetName.value, qlink.ValueString.value);
+    showTemporary(string.format("Q-Link %d", index + 1), qlink.TargetName.value, qlink.ValueString.value);
+end
+
+local function overviewName(encoder)
+    local index = qlinkIndex(encoder);
+    if index >= mpc.controlSurface.qlinks.GetNumQLinks() then
+        return "-";
+    end
+    local name = mpc.controlSurface.qlinks[index].TargetName.value;
+    if name == nil or name == "" then
+        name = "-";
+    end
+    return name;
+end
+
+-- "alternate": two labels per line, the screen swapping between encoders 1-4 and 5-8;
+-- "compact": all 8 labels at once, about 3 letters each.
+local overviewStyle = "compact";
+local overviewHalfMs = 2500;
+
+-- A first word that another label of the line starts with too is dropped ("VCF Freq", "VCF Res"
+-- -> "Freq", "Res"), as long as the label keeps something.
+local function stripSharedWord(names)
+    local out = {};
+    for i, name in ipairs(names) do
+        out[i] = name;
+    end
+    local changed = true;
+    while changed do
+        changed = false;
+        for i = 1, #out do
+            local word, rest = string.match(out[i], "^(%S+)%s+(.+)$");
+            if word ~= nil then
+                for j = 1, #out do
+                    if j ~= i and (out[j] == word or string.match(out[j], "^(%S+)") == word) then
+                        out[i] = rest;
+                        changed = true;
+                        break;
+                    end
+                end
+            end
+        end
+    end
+    return out;
+end
+
+-- A name cut to width: without spaces, then without vowels, then cut; a short tag at the end
+-- ("Chorus II", "PATCH 1") is kept.
+local function shortenName(name, width)
+    if #name <= width then
+        return name;
+    end
+    local head, tail = string.match(name, "^(.-)%s+(%S%S?)$");
+    if head ~= nil and width > #tail + 1 then
+        return string.sub((string.gsub(head, " ", "")), 1, width - #tail) .. tail;
+    end
+    local joined = string.gsub(name, " ", "");
+    if #joined <= width then
+        return joined;
+    end
+    local noVowels = string.sub(joined, 1, 1) .. string.gsub(string.sub(joined, 2), "[aeiou]", "");
+    if #noVowels <= width then
+        return noVowels;
+    end
+    return string.sub(joined, 1, width);
+end
+
+local function pairLine(a, b)
+    local total = overviewWidth - 2;
+    local half = total // 2;
+    local wa;
+    if #a <= half then
+        wa = #a;
+    elseif #b <= half then
+        wa = total - #b;
+    else
+        wa = half;
+    end
+    local wb = math.min(#b, total - wa);
+    return shortenName(a, wa) .. "  " .. shortenName(b, wb);
+end
+
+-- Four labels on one line, about 3 letters each: a shared first word is dropped first.
+local function compactLine(names)
+    names = stripSharedWord(names);
+    local total = overviewWidth - (#names - 1);
+    local widths, used = {}, 0;
+    for i, name in ipairs(names) do
+        widths[i] = math.min(#name, 3);
+        used = used + widths[i];
+    end
+    while used > total do
+        local k = 1;
+        for i = 2, #widths do
+            if #names[i] > #names[k] then k = i end
+        end
+        widths[k] = widths[k] - 1;
+        used = used - 1;
+    end
+    while used < total do
+        local k, unmet = nil, 0;
+        for i = 1, #widths do
+            if #names[i] - widths[i] > unmet then k, unmet = i, #names[i] - widths[i] end
+        end
+        if k == nil then break end
+        widths[k] = widths[k] + 1;
+        used = used + 1;
+    end
+    local out = {};
+    for i, name in ipairs(names) do
+        out[i] = shortenName(name, widths[i]);
+    end
+    return table.concat(out, " ");
+end
+
+local function updateOverview()
+    if encoderMode ~= encoderModePlugin then
+        return;
+    end
+    local names = {};
+    for e = 0, 7 do
+        table.insert(names, overviewName(e));
+    end
+    local row = qlinkBank * 2 + 1;
+    local lines;
+    if overviewStyle == "alternate" then
+        local second = (launchkeyMiniMk4.timer.Now() // overviewHalfMs) % 2;
+        local part = stripSharedWord({ table.unpack(names, second * 4 + 1, second * 4 + 4) });
+        lines = {
+            string.format("Enc %d-%d  Pg %d", second * 4 + 1, second * 4 + 4, row + second),
+            pairLine(part[1], part[2]),
+            pairLine(part[3], part[4]),
+        };
+    else
+        -- Line 1 of the screen is light, lines 2 and 3 bold: the labels get the bold ones.
+        lines = { string.format("Pages %d-%d", row, row + 1),
+                  compactLine({ table.unpack(names, 1, 4) }), compactLine({ table.unpack(names, 5, 8) }) };
+    end
+    local text = table.concat(lines, "\n");
+    if text == overviewShown then
+        return;
+    end
+    overviewShown = text;
+    sendSysex(0x04, screenStationary, 0x02);
+    for line = 0, 2 do
+        screenText(screenStationary, line, lines[line + 1]);
+    end
+    sendSysex(0x04, screenStationary, 0x7F);
 end
 
 -- Relative value (pivot 64) to a signed step, without acceleration: Twist works on the 0-127
@@ -491,7 +660,9 @@ local function setQLinkBank(bank)
     qlinkBank = bank;
     updateQLinkBankLeds();
     local row = bank * 2 + 1;
-    show("Q-Links", string.format("Enc 1-4: row %d", row), string.format("Enc 5-8: row %d", row + 1));
+    overviewShown = nil;
+    updateOverview();
+    showTemporary("Q-Links", string.format("Enc 1-4: page %d", row), string.format("Enc 5-8: page %d", row + 1));
 end
 
 ----------------------------------------- Pan and sends ---------------------------------------
@@ -622,6 +793,7 @@ end
 
 local function setEncoderMode(mode)
     encoderMode = mode;
+    overviewShown = nil;
     if mode == encoderModeSends then
         bindSends();
     else
@@ -1097,6 +1269,14 @@ function launchkeyMiniMk4.HandleTimer()
         return;
     end
     pollPads();
+    if temporaryShownAt ~= nil and elapsedSince(temporaryShownAt) >= temporaryStayMs then
+        temporaryShownAt = nil;
+        sendSysex(0x04, screenTemporary, 0x00);
+    end
+    if elapsedSince(overviewPolled) >= 300 then
+        overviewPolled = launchkeyMiniMk4.timer.Now();
+        updateOverview();
+    end
     if pendingScreen ~= nil and elapsedSince(pendingScreenSince) >= screenDelayMs then
         local fn = pendingScreen;
         pendingScreen = nil;

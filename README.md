@@ -113,6 +113,16 @@ from the 61 script:
   absolute positions (CC 21-28). In the Plugin mode the script turns them into
   relative steps and puts the encoder back to the middle; the first turn after
   loading only centres the encoder.
+- The Q-Links are taken a page at a time, as on the MPC screen: encoders 1-4 are
+  the Q-Links of page 1 (indexes 12, 8, 4, 0), encoders 5-8 those of page 2; the
+  arrows beside the encoders move to pages 3-4. The 61 script reads the Q-Link
+  grid by rows instead, which on an MPC Live III gives a different order from
+  the MPC screen.
+- The keyboard's screen lists the 8 Q-Link names while the encoders are in the
+  Plugin mode (about 3 letters each; a first word shared with another name is
+  dropped, so "VCF Freq" shows as "Frq"), and shows one Q-Link, with its value,
+  for a second after a turn. `overviewStyle` in the script switches to a variant
+  that alternates two labels per line between encoders 1-4 and 5-8.
 - It has no faders: the fader, bank and mute features do nothing.
 
 Tested on the Mini: Play, and the Q-Links (name and value on the screen,
