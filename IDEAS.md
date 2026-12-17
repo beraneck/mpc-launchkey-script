@@ -101,8 +101,19 @@ control.
   reply on a device. SysEx into a script breaks on bytes 0x0A, 0x0D, 0x27 and
   0x5C (open-mpc/mpc-controllers, `docs/limitations.md`), which the firmware
   version in the reply may contain: read only the model bytes.
-- The Launchkey Mini MK4 uses another SysEx header (`02 13` instead of
-  `02 14`), so the screen and the pad colours would need both.
+
+## Q-Link layout detection
+
+The arrows choose the Q-Link layout by hand. Following the MPC instead would
+need what the script API does not give:
+
+- `mpc.engineMode.CurrentMode` names the current screen ("Track Edit"…) and
+  can be listened to: enough for fixed screens such as sample edit.
+- Plugins declare their layout per tab, in
+  `Synths/<plugin>/Plugin Skins/Q-Links.json` on the MPC's disk
+  (`"Bank Direction"`: `Row`, `RowTopDown` or `Column`; a `Q-Links - 8by1.json`
+  for other hardware). The API shows neither the plugin tab nor these files:
+  no `io`, and `mpc.filesystem` is empty.
 
 ## Settings
 
