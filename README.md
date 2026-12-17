@@ -99,6 +99,26 @@ keyboard's LEDs.
 The script listens to the DAW port only. The MIDI port (keys, custom fader
 modes) stays a plain MIDI device, for playing tracks and for MIDI Learn.
 
+## Launchkey Mini MK4
+
+`Novation/launchkeyMiniMk4.ini` and `launchkeyMiniMk4.lua` are a variant for the
+Launchkey Mini MK4 (tested on the 25, on an MPC Live III). Install them like the
+61 script, in the same folder; use one of the two files, not both. Differences
+from the 61 script:
+
+- The Mini's DAW port names in the `.ini` (the 37 is untested).
+- The keyboard's screen is addressed with product ID 0x13 instead of 0x14;
+  with 0x14 the Mini ignores the screen messages.
+- The Mini ignores the request for relative encoders and keeps sending
+  absolute positions (CC 21-28). In the Plugin mode the script turns them into
+  relative steps and puts the encoder back to the middle; the first turn after
+  loading only centres the encoder.
+- It has no faders: the fader, bank and mute features do nothing.
+
+Tested on the Mini: Play, and the Q-Links (name and value on the screen,
+driving the MPC). Not tested: the other transport buttons, the pad modes and the
+Mixer and Sends encoder modes.
+
 ## Known issues
 
 - The MPC application crashed twice (segmentation fault, same place both
