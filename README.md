@@ -123,6 +123,7 @@ from the 61 script:
   dropped, so "VCF Freq" shows as "Frq"), and shows one Q-Link, with its value,
   for a second after a turn. `overviewStyle` in the script switches to a variant
   that alternates two labels per line between encoders 1-4 and 5-8.
+- The pads start in the DAW mode (`startPadMode` in the script; `padModeDrum` for the Drum mode).
 - It has no faders: the fader, bank and mute features do nothing.
 
 Tested on the Mini: Play, and the Q-Links (name and value on the screen,

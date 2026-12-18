@@ -68,6 +68,8 @@ local drumTakeoverCC = 84;
 local padModeDrum = 15;
 local padModeStandaloneDrum = 1;
 local padModeDaw = 2;
+-- The pad mode the keyboard is put in when the script loads: padModeDrum or padModeDaw.
+local startPadMode = padModeDaw;
 local encoderModeMixer = 1;
 local encoderModePlugin = 2;
 local encoderModeSends = 4;
@@ -1289,7 +1291,7 @@ function launchkeyMiniMk4.OnLoad()
     trackBank = 0;
     qlinkBank = 0;
     encoderMode = encoderModePlugin;
-    keyboardPadMode = padModeDrum;
+    keyboardPadMode = startPadMode;
     dawPadMode = dawPadModeTracks;
     boundSends = {};
     padShown = {};
@@ -1305,7 +1307,7 @@ function launchkeyMiniMk4.OnLoad()
     sendCC(featureChannel, faderModeCC, faderModeVolume);
     -- The script takes over the Drum pad mode, so that the pads play the MPC pads directly.
     sendCC(featureChannel, drumTakeoverCC, 1);
-    sendCC(featureChannel, padModeCC, padModeDrum);
+    sendCC(featureChannel, padModeCC, startPadMode);
     sendCC(featureChannel, encoderModeCC, encoderModePlugin);
     muteKeyboardDisplays();
     showModeNames();
@@ -1332,7 +1334,7 @@ function launchkeyMiniMk4.OnLoad()
     aperture.SetColumns(8);
     aperture.SetRows(2);
     aperture.SetLabel("Launchkey");
-    setKeyboardPadMode(padModeDrum);
+    setKeyboardPadMode(startPadMode);
 
     launchkeyMiniMk4.timer.Start(timerIntervalMs);
     show("MPC", "Launchkey MK4", "Script loaded");
