@@ -1241,7 +1241,6 @@ local function refreshPads()
     local aperture = launchkeyMk4.clipMatrixAperture;
     local clipView = keyboardPadMode == padModeDaw
         and (dawPadMode == dawPadModeClips or dawPadMode == dawPadModeScenes);
-    aperture.SetRows(dawPadMode == dawPadModeScenes and numScenes or 2);
     if clipView then
         aperture.Show();
     else
@@ -1539,7 +1538,8 @@ function launchkeyMk4.OnLoad()
 
     local aperture = launchkeyMk4.clipMatrixAperture;
     aperture.SetColumns(8);
-    aperture.SetRows(2);
+    -- Shrinking the aperture crashes MPC at a later Show(): it keeps the rows the Scenes need.
+    aperture.SetRows(numScenes);
     aperture.SetLabel("Launchkey");
     setKeyboardPadMode(padModeDaw);
 
