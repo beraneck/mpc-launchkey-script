@@ -6,9 +6,12 @@ Launchkey. Not done yet; the API names are those of `api-reference.md` in
 
 ## Free places on the Launchkey
 
-- Encoders in "Transport" mode (relative).
+- Encoder 7 in "Transport" mode.
+- Shift + the 9th button (Arm/Select, which steps the banks), for example to
+  switch the fader buttons between mute and solo.
 - The Function button right of the pads, outside Clip launch.
-- Shift with the transport, track and pad arrow buttons.
+- Shift with the transport buttons (except Play and Record), and with the pad
+  arrows.
 - Encoders 5-8 in "Sends" mode (the MPC has 4 sends).
 - Fader buttons with Shift (solo, rec arm, select).
 
@@ -16,20 +19,18 @@ Launchkey. Not done yet; the API names are those of `api-reference.md` in
 
 | Idea | API | Where |
 | --- | --- | --- |
-| Playhead by bar, beat, step or event | `JumpByBar`, `JumpByBeat`, `StepBack/Forward`, `EventBack/Forward` | Transport encoders 1-4 |
-| Tempo | `SetBPM`, `GetBPM` | Transport encoder 5, shown on the screen |
-| Play from start, go to start / end | `TogglePlayStart`, `JumpToBeginning`, `JumpToEnd` | Shift + Play, Shift + Stop |
-| Count-in on / off | `SetCountInEnable` | Shift + Record or Shift + Metronome |
+| Playhead by step | `StepBack/Forward` | While stopped, as the other jumps |
+| Playhead while playing | The Q-Link the MPC gives the sequence position, found by its `TargetName` and turned with `Twist` | Transport encoder 1; only on the screens that have that Q-Link; its name and step to check |
+| Go to start / end | `JumpToBeginning`, `JumpToEnd` | Shift + Stop |
 | Tap tempo | control `Tap Tempo` via `mappings.controlSurface` | Function button |
 | Redo | `mpc.commandManager.Redo` | Shift + Undo |
-| Loop start / end shown | `GetLoopStart`, `GetEndOrLoop` | Screen |
+| Loop start / end shown | `GetLoopStart`, `GetEndOrLoop` (readable, not settable) | Screen |
 
 ## Quantise and swing (`mpc.sequencer.quantiser`)
 
 | Idea | API | Where |
 | --- | --- | --- |
-| Time division 1/4 ... 1/64T | `SetTimeDivision` | Shift + Quantise, or a Transport encoder |
-| Swing, strength, shift | `SetSwing`, `SetStrength`, `SetShift` | Transport encoders 6-8 |
+| Strength, shift | `SetStrength`, `SetShift` | Transport encoder 7, or Shift + a Transport encoder |
 
 ## Arpeggiator and note repeat (`mpc.sequencer.arpeggiator`)
 
@@ -59,12 +60,12 @@ instruments from the pads and keys of the MPC, the Launchkey one from its keys.
 | Idea | API | Where |
 | --- | --- | --- |
 | Stop the clips of a track / all clips | `clipMatrixAperture.StopClipsOnTrack`, `mpc.clipMatrix.StopAllClips` | Clip launch: Shift + pad, Function button |
-| Move the clip window, or follow the MPC's | `clipMatrixAperture.BankLeft/Right/Up/Down`, `SetFollowsTUI` | Pad arrows with Shift |
+| Move the clip window, or follow the MPC's | `clipMatrixAperture.BankLeft/Right/Up/Down`, `SetFollowsTUI` | Pad arrows with Shift; never `Show()` it (see below) |
 | Create, delete or duplicate a clip | `CreateClip`, `DeleteClip`, `CopyClip` | Shift + pad |
 | Insert a row capturing the playing clips | `InsertRowAndCapture` | Function button |
 | Scenes beyond 16 | `clipMatrixAperture.BankDown/Up` | Pad arrows with Shift |
 | Clips of the returns and submixes | `clipMatrixAperture.ActiveMatrix = "Master"` | With the blue banks |
-| Choose the sequence (without clips) | `mpc.currentSequence.SetCurrentSequence` | Pad mode: 16 sequences |
+| Choose the sequence (without clips) | `mpc.currentSequence.SetCurrentSequence` | Pad mode: 16 sequences; the current one cannot be read, so no previous / next |
 | Song steps | `mpc.song` | Unlikely on a keyboard |
 
 ## MPC screens and navigation
@@ -82,19 +83,14 @@ instruments from the pads and keys of the MPC, the Launchkey one from its keys.
 | Idea | API | Where |
 | --- | --- | --- |
 | 16 levels, note repeat, full level | MPC buttons through `mappings.controlSurface` | Buttons |
-| Pad colours with brightness | `pads.LightRGBColor`, `LightBrightness` | Already possible in DAW; the Drum mode takes only the palette |
 
 ## Smaller Launchkey models
 
 The `.ini` lists the 25, 37 and 49, untested. Novation's programmer's guide
 (v2) covers all four with the same protocol, but the faders and their mode
-are "Launchkey 49/61 only": on the 25 and 37 the tracks have no volume
-control.
+are "Launchkey 49/61 only": on the 25 and 37 the volumes are only on the
+encoders, in Mixer.
 
-- Encoders in "Mixer" mode: volume of the 8 tracks of the bank on the 25 and
-  37, pan on the encoder arrows, like the Q-Link rows in "Plugin". The guide
-  gives "Mixer" a single set of CCs, without volume or pan pages: the script
-  chooses.
 - The script does not know which port name matched: ask the keyboard with a
   MIDI identity request (`F0 7E 7F 06 01 F7`) on load and read the model in
   `HandleMIDISysex`. The guide does not document this request: check the
@@ -123,5 +119,15 @@ need what the script API does not give:
 ## Not possible from the API
 
 - Insert plug-in parameters other than through the Q-Links.
+- Setting the loop start and end: they can only be read.
+- Knowing the current sequence: `mpc.currentSequence` has no getter.
+- Moving the playhead while playing with the sequencer functions: `JumpByBeat`
+  and `JumpByBar` send it near the start, and `EventForward` / `EventBack` froze
+  the MPC (the Q-Link idea above goes round it).
+- Drawing the clip window on the MPC screen: `clipMatrixAperture.Show()`
+  crashed the MPC sooner or later, more often after `SetRows` shrank it. Akai's
+  MPK scripts never call it either.
 - Reading the MPC screen or the names of the plug-in parameters.
 - Knowing which port a MIDI message came from (all are mixed in the handlers).
+- RGB colours on the pads in the keyboard's Drum mode: it takes only the
+  palette.
