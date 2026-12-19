@@ -141,8 +141,9 @@ start in DAW, Tracks.
 - **Tracks** follows the fader bank. On returns, submixes and outputs the top
   row selects them and the bottom row stays dark: they cannot be armed.
 - **Mute/Solo** follows the fader bank, returns, submixes and outputs included.
-- **Clip launch** shows its 8 x 2 window on the MPC clip matrix, labelled
-  "Launchkey". Clips pulse when playing and flash when about to start or stop;
+- **Clip launch** plays the first two rows of the clip matrix view. The window
+  is not drawn on the MPC screen: drawing it crashed the MPC. Clips pulse when
+  playing and flash when about to start or stop;
   recording is red. The buttons right of the pads launch the top / bottom
   row.
 - **Scenes** launches the first 16 rows of the clip matrix view, in the row

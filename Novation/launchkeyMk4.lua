@@ -1346,14 +1346,6 @@ local function updatePadArrowLeds()
 end
 
 local function refreshPads()
-    local aperture = launchkeyMk4.clipMatrixAperture;
-    local clipView = keyboardPadMode == padModeDaw
-        and (dawPadMode == dawPadModeClips or dawPadMode == dawPadModeScenes);
-    if clipView then
-        aperture.Show();
-    else
-        aperture.Hide();
-    end
     updatePadArrowLeds();
     padShown = {};
     showPads();
@@ -1662,9 +1654,9 @@ function launchkeyMk4.OnLoad()
 
     local aperture = launchkeyMk4.clipMatrixAperture;
     aperture.SetColumns(8);
-    -- Shrinking the aperture crashes MPC at a later Show(): it keeps the rows the Scenes need.
+    -- Show() crashes MPC sooner or later, more often after the aperture shrank: the aperture
+    -- is never drawn on the MPC screen, and keeps the rows the Scenes need.
     aperture.SetRows(numScenes);
-    aperture.SetLabel("Launchkey");
     setKeyboardPadMode(padModeDaw);
 
     launchkeyMk4.timer.Start(timerIntervalMs);
@@ -1686,7 +1678,6 @@ function launchkeyMk4.OnUnload()
     end
     launchkeyMk4.mappings.controlSurface.RemoveCCToControl(buttonChannel, undoCC);
     unmapPads();
-    launchkeyMk4.clipMatrixAperture.Hide();
     for _, note in ipairs(dawPadNotes()) do
         launchkeyMk4.midiOut.SendMIDINoteOn(padChannel, note, 0, dawPort);
     end
