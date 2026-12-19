@@ -635,7 +635,9 @@ do
         return text;
     end
 
-    -- Without spaces, then without vowels after the first letter, then cut.
+    -- Without spaces, then without vowels after the first letter, then cut. A short number at
+    -- the end is kept whole, so that "Chorus I" and "Chorus II" or "PATCH 1" and "PATCH 2" stay
+    -- apart; it is set aside before the vowels go, as a Roman I is one.
     local function abbreviate(name, width)
         if textWidth(name) <= width then
             return name;
@@ -644,27 +646,68 @@ do
         if textWidth(joined) <= width then
             return joined;
         end
-        local noVowels = string.sub(joined, 1, 1) .. (string.gsub(string.sub(joined, 2), "[aeiouAEIOU]", ""));
-        return cutToWidth(noVowels, width);
+        local head, tag = string.match(name, "^(.-)%s*(%d+)$");
+        if head == nil then
+            head, tag = string.match(name, "^(.-)%s+([IVX]+)$");
+        end
+        if head == nil or #tag > 3 then
+            head, tag = name, "";
+        end
+        head = (string.gsub(head, " ", ""));
+        local noVowels = string.sub(head, 1, 1) .. (string.gsub(string.sub(head, 2), "[aeiouAEIOU]", ""));
+        return cutToWidth(noVowels, width - textWidth(tag)) .. tag;
     end
 
-    -- A first word shared with another label of the line is dropped ("VCF Freq", "VCF Res" ->
-    -- "Freq", "Res"), down to its initial before a bare number ("Return 1" -> "R1").
+    -- A first word shared with another label of the line is dropped, again until no two labels
+    -- share one ("VCF Env Polarity", "VCF Env" -> "Env Polarity", "Env" -> "Polarity", "Env"),
+    -- down to its initial before a bare number ("Return 1" -> "R1"). A number left in front by
+    -- a drop is set aside, so that the drops go on behind it, and comes back at the end, where
+    -- abbreviate() keeps it ("OSC 1 Level", "OSC 2 Level" -> "Level 1", "Level 2"), unless all
+    -- the labels share it ("Osc 2 EQ Freq", "Osc 2 EQ Gain" -> "Freq", "Gain"). A name that
+    -- starts with a number keeps it there.
     local function dropSharedWords(names)
-        local out = {};
-        for i, name in ipairs(names) do
-            local word, rest = string.match(name, "^(%S+)%s+(.+)$");
-            out[i] = name;
-            if word ~= nil then
-                for j, other in ipairs(names) do
-                    if j ~= i and string.match(other, "^(%S+)") == word then
-                        out[i] = string.match(rest, "^%d+$") and string.sub(word, 1, 1) .. rest or rest;
-                        break;
+        local numbers = {};
+        local changed = true;
+        while changed do
+            changed = false;
+            local out = {};
+            for i, name in ipairs(names) do
+                local word, rest = string.match(name, "^(%S+)%s+(.+)$");
+                out[i] = name;
+                if word ~= nil and not string.match(word, "^%d+$") then
+                    for j, other in ipairs(names) do
+                        if j ~= i and string.match(other, "^(%S+)") == word then
+                            local number, after = string.match(rest, "^(%d+)%s+(.+)$");
+                            if number ~= nil and numbers[i] == nil then
+                                numbers[i], rest = number, after;
+                            elseif string.match(rest, "^%d+$") then
+                                rest = string.sub(word, 1, 1) .. rest;
+                            end
+                            out[i] = rest;
+                            changed = true;
+                            break;
+                        end
                     end
                 end
             end
+            names = out;
         end
-        return out;
+        local shared = nil;
+        for i, name in ipairs(names) do
+            if name ~= "" then
+                if numbers[i] == nil or (shared ~= nil and numbers[i] ~= shared) then
+                    shared = false;
+                    break;
+                end
+                shared = numbers[i];
+            end
+        end
+        for i, name in ipairs(names) do
+            if numbers[i] ~= nil and numbers[i] ~= shared then
+                names[i] = name .. " " .. numbers[i];
+            end
+        end
+        return names;
     end
 
     local function namesLine(names)
