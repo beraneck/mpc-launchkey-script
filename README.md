@@ -62,7 +62,8 @@ script renames the modes on the keyboard's screen.
   ("Q-Links 3/6", "Volume 9-16", "Sends: Piano"). It follows the MPC when its
   screen, plugin tab, track bank or selected track changes.
 - Touching an encoder shows its target and value on the screen; Shift + turn
-  shows the Q-Link without changing it.
+  shows the Q-Link without changing it. The list comes back 0.6 s after the
+  last turn.
 - The MPC accelerates fast turns of the Q-Links by itself and stays precise
   on slow ones.
 - In Mixer and Sends the keyboard takes the current value of the MPC: no jump
