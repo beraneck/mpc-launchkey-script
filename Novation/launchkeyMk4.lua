@@ -12,75 +12,73 @@ local bankListenerId = deviceName .. "Bank";
 local sendsListenerId = deviceName .. "Sends";
 local dawPort = 0;                      -- first output line of the .ini
 
--- Buttons, channel 0: 127 on press, 0 on release.
-local buttonChannel = 0;
-local flashChannel = 1;                 -- LED colour on this channel flashes
-local playCC = 115;
-local stopCC = 116;
-local recordCC = 117;
-local loopCC = 118;
-local quantiseCC = 75;
-local metronomeCC = 76;
-local undoCC = 77;
-local trackPreviousCC = 103;
-local trackNextCC = 102;
--- Shift + Track < / >: the keyboard sends other CCs (seen on the 61; not in the guide).
-local trackBankPreviousCC = 109;
-local trackBankNextCC = 108;
-local encoderUpCC = 51;
-local encoderDownCC = 52;
-local firstFaderButtonCC = 37;          -- 8 buttons under the faders
-local armSelectCC = 45;                 -- 9th button
+-- Channels.
+local channels = {
+    button = 0,                         -- buttons: 127 on press, 0 on release
+    flash = 1,                          -- LED colour on this channel flashes
+    pad = 0,                            -- pads in the keyboard's pad mode "DAW"
+    drum = 9,                           -- pads in the pad mode "Drum", once taken over
+    feature = 6,                        -- feature controls and reports
+    touch = 14,                         -- "touch" of an encoder
+    control = 15,                       -- faders and encoders
+    dawMode = 15,
+};
 
--- Faders and encoders, channel 15. In the encoder mode "Plugin" (with relative output
--- turned on) and "Transport" the encoders are relative, pivot 64; in "Mixer" and "Sends"
--- they are absolute on other CCs.
-local controlChannel = 15;
-local firstFaderCC = 5;
+-- Buttons, on the button channel.
+local buttonCCs = {
+    play = 115,
+    stop = 116,
+    record = 117,
+    loop = 118,
+    quantise = 75,
+    metronome = 76,
+    undo = 77,
+    trackPrevious = 103,
+    trackNext = 102,
+    -- Shift + Track < / >: the keyboard sends other CCs (seen on the 61; not in the guide).
+    trackBankPrevious = 109,
+    trackBankNext = 108,
+    encoderUp = 51,
+    encoderDown = 52,
+    firstFaderButton = 37,              -- 8 buttons under the faders
+    armSelect = 45,                     -- 9th button
+    padsUp = 106,                       -- arrows left of the pads: pad bank or DAW pad mode
+    padsDown = 107,
+    sceneTop = 104,                     -- buttons right of the pads
+    sceneBottom = 105,
+};
+
+-- Faders and encoders, on the control channel. In the encoder mode "Plugin" (with relative
+-- output turned on) and "Transport" the encoders are relative, pivot 64; in "Mixer" and
+-- "Sends" they are absolute on other CCs. Touch, on the touch channel: 127 at the start of a
+-- turn or on Shift + turn.
+local controlCCs = { firstFader = 5, firstEncoder = 85, firstAbsoluteEncoder = 21 };
 local numFaders = 9;
-local firstEncoderCC = 85;
 local numEncoders = 8;
-local firstAbsoluteEncoderCC = 21;
 local numSends = 4;
 
--- Pads in the keyboard's pad mode "DAW", notes on channel 0: top row 96-103, bottom row
--- 112-119. Colours: channel 0 static, 1 flashing, 2 pulsing.
-local padChannel = 0;
-local firstTopPadNote = 96;
-local firstBottomPadNote = 112;
-local padsUpCC = 106;                   -- arrows left of the pads: pad bank or DAW pad mode
-local padsDownCC = 107;
-local sceneTopCC = 104;                 -- buttons right of the pads
-local sceneBottomCC = 105;
--- Pads in the pad mode "Drum", once the script takes it over: notes 36-51 on channel 9, in
--- the MPC pad order (two 4x2 blocks, bottom row first). Colours on channels 9 to 11.
-local drumChannel = 9;
-local firstDrumNote = 36;
+-- Pads in the keyboard's pad mode "DAW": top row 96-103, bottom row 112-119. Colours: pad
+-- channel static, + 1 flashing, + 2 pulsing. Pads in the pad mode "Drum", once the script
+-- takes it over: notes 36-51, in the MPC pad order (two 4x2 blocks, bottom row first).
+-- Colours on the drum channel and the two after it.
+local noteNumbers = { firstTopPad = 96, firstBottomPad = 112, firstDrum = 36, dawMode = 12 };
 
--- "Touch" of an encoder, channel 14: 127 at the start of a turn or on Shift + turn.
-local touchChannel = 14;
-
--- Feature controls and reports, channel 6.
-local featureChannel = 6;
-local shiftCC = 63;
-local faderModeCC = 31;
-local padModeCC = 29;
-local encoderModeCC = 30;
-local drumTakeoverCC = 84;
+-- Feature controls and reports, on the feature channel. The last three are set once at load:
+-- relative encoders in Plugin, fader pickup, touch events.
+local featureCCs = {
+    shift = 63,
+    faderMode = 31,
+    padMode = 29,
+    encoderMode = 30,
+    drumTakeover = 84,
+    encoderRelative = 69,
+    faderPickup = 70,
+    touchEvents = 71,
+};
 -- The guide gives 1 for the Drum layout, but in DAW mode the keyboard reports 15.
-local padModeDrum = 15;
-local padModeStandaloneDrum = 1;
-local padModeDaw = 2;
-local encoderModeMixer = 1;
-local encoderModePlugin = 2;
-local encoderModeSends = 4;
-local encoderModeTransport = 5;
--- Set once at load: relative encoders in Plugin, fader pickup, touch events.
-local setupCCs = { encoderRelative = 69, faderPickup = 70, touchEvents = 71 };
+local padModes = { drum = 15, standaloneDrum = 1, daw = 2 };
+local encoderModes = { mixer = 1, plugin = 2, sends = 4, transport = 5 };
 local faderModeVolume = 1;
-
-local dawModeChannel = 15;
-local dawModeNote = 12;
 
 -- Product ID 0x14 for the full-size MK4, 0x13 for the Mini. The script does not know which
 -- one is plugged in: it sends both, and each keyboard ignores the other's.
@@ -88,17 +86,12 @@ local sysexHeaders = {
     string.char(0x00, 0x20, 0x29, 0x02, 0x14),
     string.char(0x00, 0x20, 0x29, 0x02, 0x13),
 };
-local screenStationary = 0x20;
-local screenTemporary = 0x21;
+local screens = { stationary = 0x20, temporary = 0x21 };
 -- Names the keyboard shows for its modes (empty: its own name).
 local modeNameTargets = { dawPads = 0x22, drumPads = 0x23, mixer = 0x24, plugin = 0x25 };
 
 -- Novation palette indexes.
-local off = 0;
-local white = 3;
-local red = 5;
-local green = 21;
-local blue = 41;
+local colours = { off = 0, white = 3, red = 5, green = 21, blue = 41 };
 
 -- MPC track colours to Novation palette indexes, taken from Akai's MPK script.
 local mpcPalette = {
@@ -124,14 +117,16 @@ local numHardwareOutputs = 4;
 local numPadBanks = 8;                  -- A-H
 local numScenes = 16;
 
-local timerIntervalMs = 30;
--- Pad and clip colours have no listener: they are read again at this interval.
-local padPollMs = 90;
--- Q-Link values and volumes are read back after the MPC has applied the change.
-local screenDelayMs = 30;
--- A pop-up over the encoder overview gives way to it after this long without a new value or
--- touch, instead of the keyboard's display timeout. The encoders send no release.
-local popupHoldMs = 600;
+local intervals = {
+    timer = 30,
+    -- Pad colours have no listener: they are read again at this interval.
+    padPoll = 90,
+    -- Q-Link values and volumes are read back after the MPC has applied the change.
+    screenDelay = 30,
+    -- A pop-up over the encoder overview gives way to it after this long without a new value
+    -- or touch, instead of the keyboard's display timeout. The encoders send no release.
+    popupHold = 600,
+};
 
 ------------------------------------- SHARED VARIABLES ----------------------------------------
 
@@ -139,8 +134,8 @@ local shift = false;
 local trackBank = 0;
 local qlinkBank = 0;
 local mixerPage = 0;                    -- encoders in Mixer: 0 volume, 1 pan
-local encoderMode = encoderModePlugin;
-local keyboardPadMode = padModeDrum;
+local encoderMode = encoderModes.plugin;
+local keyboardPadMode = padModes.drum;
 local dawPadMode = 1;
 local padShown = {};                    -- pad note -> what it shows, to send changes only
 local lastPadPoll = 0;
@@ -166,12 +161,12 @@ local function sendCC(channel, cc, value)
 end
 
 local function setLed(cc, colour)
-    sendCC(buttonChannel, cc, colour);
+    sendCC(channels.button, cc, colour);
 end
 
 local function setLedFlash(cc, colour)
-    sendCC(buttonChannel, cc, off);
-    sendCC(flashChannel, cc, colour);
+    sendCC(channels.button, cc, colours.off);
+    sendCC(channels.flash, cc, colour);
 end
 
 local function sendSysexBody(body)
@@ -197,13 +192,13 @@ local function show(title, name, value)
     local text = table.concat({ tostring(title), tostring(name), tostring(value) }, "\n");
     -- In the encoder modes the stationary display holds the overview, drawn again when the
     -- pop-up closes.
-    if encoderMode == encoderModePlugin or encoderMode == encoderModeMixer
-        or encoderMode == encoderModeSends or encoderMode == encoderModeTransport then
+    if encoderMode == encoderModes.plugin or encoderMode == encoderModes.mixer
+        or encoderMode == encoderModes.sends or encoderMode == encoderModes.transport then
         popupShownSince = launchkeyMk4.timer.Now();
     end
     if text == shownText then
         -- Shift + turn sends a touch at every step: only keep the same text up.
-        sendSysex(0x04, screenTemporary, 0x7F);
+        sendSysex(0x04, screens.temporary, 0x7F);
         return;
     end
     shownText = text;
@@ -216,10 +211,10 @@ local function show(title, name, value)
         screenText(target, 2, value);
         sendSysex(0x04, target, 0x7F);
     end
-    write(screenStationary);
+    write(screens.stationary);
     -- A temporary display already up does not refresh: cancel it first.
-    sendSysex(0x04, screenTemporary, 0x00);
-    write(screenTemporary);
+    sendSysex(0x04, screens.temporary, 0x00);
+    write(screens.temporary);
 end
 
 local function showLater(fn)
@@ -248,7 +243,7 @@ end
 ----------------------------------------- Transport -------------------------------------------
 
 local function updatePlayLed()
-    setLed(playCC, mpc.sequencer.Playing.value and green or off);
+    setLed(buttonCCs.play, mpc.sequencer.Playing.value and colours.green or colours.off);
 end
 
 -- Record on the Launchkey is overdub, Shift + Record is record: the LED shows either.
@@ -257,19 +252,19 @@ local function isRecording()
 end
 
 local function updateRecordLed()
-    setLed(recordCC, isRecording() and red or off);
+    setLed(buttonCCs.record, isRecording() and colours.red or colours.off);
 end
 
 local function updateLoopLed()
-    setLed(loopCC, mpc.sequencer.Loop.value and green or off);
+    setLed(buttonCCs.loop, mpc.sequencer.Loop.value and colours.green or colours.off);
 end
 
 local function updateMetronomeLed()
-    setLed(metronomeCC, mpc.sequencer.MetronomeEnabled.value and white or off);
+    setLed(buttonCCs.metronome, mpc.sequencer.MetronomeEnabled.value and colours.white or colours.off);
 end
 
 local function updateQuantiseLed()
-    setLed(quantiseCC, mpc.sequencer.quantiser.Enabled.value and white or off);
+    setLed(buttonCCs.quantise, mpc.sequencer.quantiser.Enabled.value and colours.white or colours.off);
 end
 
 local handleTransport;
@@ -280,11 +275,11 @@ do
 
     function handleTransport(cc)
         local sequencer = mpc.sequencer;
-        if cc == playCC and shift then
+        if cc == buttonCCs.play and shift then
             sequencer.PlayStart();
-        elseif cc == playCC then
+        elseif cc == buttonCCs.play then
             sequencer.TogglePlay();
-        elseif cc == stopCC then
+        elseif cc == buttonCCs.stop then
             if lastStopAt ~= nil and elapsedSince(lastStopAt) < doubleStopMs then
                 lastStopAt = nil;
                 mpc.controlSurface.stop.DoublePress();
@@ -296,7 +291,7 @@ do
             if sequencer.Playing.value then
                 sequencer.Stop();
             end
-        elseif cc == recordCC then
+        elseif cc == buttonCCs.record then
             if isRecording() then
                 sequencer.RecordOff();
             elseif shift then
@@ -304,11 +299,11 @@ do
             else
                 sequencer.Overdub();
             end
-        elseif cc == loopCC then
+        elseif cc == buttonCCs.loop then
             sequencer.Loop.value = not sequencer.Loop.value;
-        elseif cc == metronomeCC then
+        elseif cc == buttonCCs.metronome then
             sequencer.MetronomeEnabled.value = not sequencer.MetronomeEnabled.value;
-        elseif cc == quantiseCC then
+        elseif cc == buttonCCs.quantise then
             sequencer.quantiser.Enabled.value = not sequencer.quantiser.Enabled.value;
         end
     end
@@ -325,9 +320,9 @@ local function paletteIndex(argb)
     end
     -- Tracks without a colour, such as some outputs, would light as their nearest colour.
     if r + g + b == 0 then
-        return white;
+        return colours.white;
     end
-    local best, bestDistance = white, math.huge;
+    local best, bestDistance = colours.white, math.huge;
     for _, entry in ipairs(mpcPalette) do
         local c = entry[1];
         local dr, dg, db = ((c >> 16) & 0xFF) - r, ((c >> 8) & 0xFF) - g, (c & 0xFF) - b;
@@ -409,9 +404,9 @@ end
 -- The buttons under the faders light in the track colour; a muted track flashes.
 local function updateMuteLed(i)
     local track = bankTrack(i);
-    local cc = firstFaderButtonCC + i;
+    local cc = buttonCCs.firstFaderButton + i;
     if track == nil then
-        setLed(cc, off);
+        setLed(cc, colours.off);
     elseif track.Mute.value then
         setLedFlash(cc, paletteIndex(track.Colour.value));
     else
@@ -423,13 +418,13 @@ local function updateTrackLeds()
     for i = 0, 7 do
         updateMuteLed(i);
     end
-    local colour = green;
+    local colour = colours.green;
     if trackBank == 0 then
-        colour = white;
+        colour = colours.white;
     elseif isMixBank() then
-        colour = blue;
+        colour = colours.blue;
     end
-    setLed(armSelectCC, colour);
+    setLed(buttonCCs.armSelect, colour);
 end
 
 local function unbindTracks()
@@ -453,7 +448,7 @@ local function bindTracks()
             -- A volume or a pan changed on the MPC moves the encoder too.
             for _, property in ipairs({ track.Volume, track.Pan }) do
                 property:listen(function()
-                    if encoderMode == encoderModeMixer then syncEncoders() end
+                    if encoderMode == encoderModes.mixer then syncEncoders() end
                 end, bankListenerId);
                 table.insert(boundTracks, property);
             end
@@ -605,8 +600,8 @@ local function turnEncoder(encoder, value)
 end
 
 local function updateQLinkBankLeds()
-    setLed(encoderUpCC, qlinkBank > 0 and white or off);
-    setLed(encoderDownCC, qlinkBank < numQLinkBanks - 1 and white or off);
+    setLed(buttonCCs.encoderUp, qlinkBank > 0 and colours.white or colours.off);
+    setLed(buttonCCs.encoderDown, qlinkBank < numQLinkBanks - 1 and colours.white or colours.off);
 end
 
 local function selectedTrack()
@@ -749,14 +744,14 @@ do
     -- message, or nil.
     local function overviewContent()
         local names = {};
-        if encoderMode == encoderModePlugin then
+        if encoderMode == encoderModes.plugin then
             local numQLinks = mpc.controlSurface.qlinks.GetNumQLinks();
             for encoder = 0, numEncoders - 1 do
                 local index = qlinkIndex(encoder);
                 table.insert(names, index < numQLinks and mpc.controlSurface.qlinks[index].TargetName.value or "");
             end
             return string.format("Q-Links %d/%d", qlinkBank + 1, numQLinkBanks), names;
-        elseif encoderMode == encoderModeMixer then
+        elseif encoderMode == encoderModes.mixer then
             for i = 0, numEncoders - 1 do
                 local track = bankTrack(i);
                 table.insert(names, track ~= nil and track.Name.value or "");
@@ -766,7 +761,7 @@ do
                 return page .. ": returns", names;
             end
             return string.format("%s %d-%d", page, trackBank * 8 + 1, trackBank * 8 + 8), names;
-        elseif encoderMode == encoderModeSends then
+        elseif encoderMode == encoderModes.sends then
             local track = selectedTrack();
             if track == nil then
                 -- Returns, submixes and outputs have no sends.
@@ -776,7 +771,7 @@ do
                 table.insert(names, returnName(n));
             end
             return "Sends: " .. track.Name.value, names;
-        elseif encoderMode == encoderModeTransport then
+        elseif encoderMode == encoderModes.transport then
             return "Transport", { "Beat", "Bar", "Event", "Grid", "Swing", "Count-in", "", "Tempo" };
         end
         return nil;
@@ -800,11 +795,11 @@ do
         end
         overviewShown = text;
         -- Configure, write, then trigger: text alone does not refresh the display.
-        sendSysex(0x04, screenStationary, 0x02);
+        sendSysex(0x04, screens.stationary, 0x02);
         for line = 0, 2 do
-            screenText(screenStationary, line, lines[line + 1]);
+            screenText(screens.stationary, line, lines[line + 1]);
         end
-        sendSysex(0x04, screenStationary, 0x7F);
+        sendSysex(0x04, screens.stationary, 0x7F);
     end
 
     -- After a pop-up, which wrote over it.
@@ -826,7 +821,7 @@ do
         unbindOverview();
         overviewShown = nil;
         overviewDirty = true;
-        if encoderMode ~= encoderModePlugin then
+        if encoderMode ~= encoderModes.plugin then
             return;
         end
         local numQLinks = mpc.controlSurface.qlinks.GetNumQLinks();
@@ -865,8 +860,8 @@ end
 -- normal track.
 
 local function updateMixerPageLeds()
-    setLed(encoderUpCC, mixerPage == 1 and white or off);
-    setLed(encoderDownCC, mixerPage == 0 and white or off);
+    setLed(buttonCCs.encoderUp, mixerPage == 1 and colours.white or colours.off);
+    setLed(buttonCCs.encoderDown, mixerPage == 0 and colours.white or colours.off);
 end
 
 local function setMixerPage(page)
@@ -886,13 +881,13 @@ end
 
 -- The property an absolute encoder drives in the current mode, and its track.
 local function encoderProperty(i)
-    if encoderMode == encoderModeMixer then
+    if encoderMode == encoderModes.mixer then
         local track = bankTrack(i);
         if track == nil then
             return nil;
         end
         return mixerPage == 0 and track.Volume or track.Pan, track;
-    elseif encoderMode == encoderModeSends then
+    elseif encoderMode == encoderModes.sends then
         local track = selectedTrack();
         return sendProperty(track, i + 1), track;
     end
@@ -911,9 +906,9 @@ local function showEncoder(i)
     local property, track = encoderProperty(i);
     if property == nil then
         return;
-    elseif encoderMode == encoderModeMixer and mixerPage == 0 then
+    elseif encoderMode == encoderModes.mixer and mixerPage == 0 then
         showVolume(track, "Volume");
-    elseif encoderMode == encoderModeMixer then
+    elseif encoderMode == encoderModes.mixer then
         show("Pan", track.Name.value, panText(property.value));
     else
         show(track.Name.value, returnName(i + 1),
@@ -926,22 +921,22 @@ end
 local function syncEncoder(i)
     local property = encoderProperty(i);
     local position = property ~= nil and math.floor(property.value * 127 + 0.5) or 0;
-    sendCC(controlChannel, firstAbsoluteEncoderCC + i, position);
+    sendCC(channels.control, controlCCs.firstAbsoluteEncoder + i, position);
 end
 
 -- The Mini ignores the request for relative encoders and stays absolute in Plugin mode: the
 -- script keeps its encoders in the middle and reads each turn as a step from there.
 local function centreEncoders()
     for i = 0, numEncoders - 1 do
-        sendCC(controlChannel, firstAbsoluteEncoderCC + i, 64);
+        sendCC(channels.control, controlCCs.firstAbsoluteEncoder + i, 64);
     end
 end
 
 syncEncoders = function()
-    if encoderMode == encoderModePlugin then
+    if encoderMode == encoderModes.plugin then
         centreEncoders();
         return;
-    elseif encoderMode ~= encoderModeMixer and encoderMode ~= encoderModeSends then
+    elseif encoderMode ~= encoderModes.mixer and encoderMode ~= encoderModes.sends then
         return;
     end
     for i = 0, numEncoders - 1 do
@@ -971,10 +966,10 @@ local function bindSends()
 end
 
 local function turnAbsoluteEncoder(i, value)
-    if encoderMode == encoderModePlugin then
+    if encoderMode == encoderModes.plugin then
         if value ~= 64 then
             turnEncoder(i, value);
-            sendCC(controlChannel, firstAbsoluteEncoderCC + i, 64);
+            sendCC(channels.control, controlCCs.firstAbsoluteEncoder + i, 64);
         end
         return;
     end
@@ -1061,18 +1056,18 @@ end
 
 local function setEncoderMode(mode)
     encoderMode = mode;
-    if mode == encoderModeSends then
+    if mode == encoderModes.sends then
         bindSends();
     else
         unbindSends();
     end
-    if mode == encoderModePlugin then
+    if mode == encoderModes.plugin then
         updateQLinkBankLeds();
-    elseif mode == encoderModeMixer then
+    elseif mode == encoderModes.mixer then
         updateMixerPageLeds();
     else
-        setLed(encoderUpCC, off);
-        setLed(encoderDownCC, off);
+        setLed(buttonCCs.encoderUp, colours.off);
+        setLed(buttonCCs.encoderDown, colours.off);
     end
     bindOverview();
     syncEncoders();
@@ -1106,7 +1101,7 @@ local function onSelectedTrack()
         trackBank = bank;
         bindTracks();
     end
-    if encoderMode == encoderModeSends then
+    if encoderMode == encoderModes.sends then
         bindSends();
         syncEncoders();
     end
@@ -1116,30 +1111,30 @@ end
 
 -- The keyboard's pad mode "Drum" plays the MPC pads. In its pad mode "DAW", the arrows left
 -- of the pads choose between the script's own modes.
-local dawPadModeTracks, dawPadModeMuteSolo, dawPadModeClips, dawPadModeScenes = 1, 2, 3, 4;
+local dawPadModes = { tracks = 1, muteSolo = 2, clips = 3, scenes = 4 };
 local dawPadModeNames = { "Tracks", "Mute/Solo", "Clip launch", "Scenes" };
 
 local function dawPadNotes()
     local notes = {};
     for i = 0, 7 do
-        table.insert(notes, firstTopPadNote + i);
-        table.insert(notes, firstBottomPadNote + i);
+        table.insert(notes, noteNumbers.firstTopPad + i);
+        table.insert(notes, noteNumbers.firstBottomPad + i);
     end
     return notes;
 end
 
 -- Column 0-7 and row 0 (top) or 1 (bottom) of a DAW pad note.
 local function padPosition(note)
-    if note >= firstTopPadNote and note < firstTopPadNote + 8 then
-        return note - firstTopPadNote, 0;
-    elseif note >= firstBottomPadNote and note < firstBottomPadNote + 8 then
-        return note - firstBottomPadNote, 1;
+    if note >= noteNumbers.firstTopPad and note < noteNumbers.firstTopPad + 8 then
+        return note - noteNumbers.firstTopPad, 0;
+    elseif note >= noteNumbers.firstBottomPad and note < noteNumbers.firstBottomPad + 8 then
+        return note - noteNumbers.firstBottomPad, 1;
     end
     return nil;
 end
 
 local function padNote(column, row)
-    return (row == 0 and firstTopPadNote or firstBottomPadNote) + column;
+    return (row == 0 and noteNumbers.firstTopPad or noteNumbers.firstBottomPad) + column;
 end
 
 -- 8-bit colour channel to the pad's 7-bit level. Mid levels look too bright on the LEDs and
@@ -1159,7 +1154,7 @@ local function showPad(note, look, argb, drum)
     end
     padShown[note] = key;
     local midiOut = launchkeyMk4.midiOut;
-    local channel = drum and drumChannel or padChannel;
+    local channel = drum and channels.drum or channels.pad;
     if look == "off" then
         midiOut.SendMIDINoteOn(channel, note, 0, dawPort);
     elseif look == "rgb" and drum then
@@ -1180,7 +1175,7 @@ local function showMpcPads()
     local pads = mpc.controlSurface.pads;
     for index = 0, 15 do
         local colour = pads[index].Colour.value & 0xFFFFFF;
-        showPad(firstDrumNote + index, colour == 0 and "off" or "rgb", colour, true);
+        showPad(noteNumbers.firstDrum + index, colour == 0 and "off" or "rgb", colour, true);
     end
 end
 
@@ -1320,15 +1315,15 @@ local function showTracks()
 end
 
 local function showPads()
-    if keyboardPadMode == padModeDrum then
+    if keyboardPadMode == padModes.drum then
         showMpcPads();
-    elseif keyboardPadMode ~= padModeDaw then
+    elseif keyboardPadMode ~= padModes.daw then
         return;
-    elseif dawPadMode == dawPadModeClips then
+    elseif dawPadMode == dawPadModes.clips then
         showClips();
-    elseif dawPadMode == dawPadModeScenes then
+    elseif dawPadMode == dawPadModes.scenes then
         showScenes();
-    elseif dawPadMode == dawPadModeMuteSolo then
+    elseif dawPadMode == dawPadModes.muteSolo then
         showMuteSolo();
     else
         showTracks();
@@ -1338,22 +1333,22 @@ end
 local function unmapPads()
     local pads, script = launchkeyMk4.mappings.pads, launchkeyMk4.mappings.script;
     for index = 0, 15 do
-        pads.RemoveNoteToMpcPad(drumChannel, firstDrumNote + index);
+        pads.RemoveNoteToMpcPad(channels.drum, noteNumbers.firstDrum + index);
     end
     for _, note in ipairs(dawPadNotes()) do
-        script.RemoveNoteToScript(padChannel, note);
+        script.RemoveNoteToScript(channels.pad, note);
     end
 end
 
 local function mapPads()
     unmapPads();
-    if keyboardPadMode == padModeDrum then
+    if keyboardPadMode == padModes.drum then
         for index = 0, 15 do
-            launchkeyMk4.mappings.pads.AddNoteToMpcPad(drumChannel, firstDrumNote + index, index);
+            launchkeyMk4.mappings.pads.AddNoteToMpcPad(channels.drum, noteNumbers.firstDrum + index, index);
         end
-    elseif keyboardPadMode == padModeDaw then
+    elseif keyboardPadMode == padModes.daw then
         for _, note in ipairs(dawPadNotes()) do
-            launchkeyMk4.mappings.script.AddNoteToScript(padChannel, note);
+            launchkeyMk4.mappings.script.AddNoteToScript(channels.pad, note);
         end
     end
 end
@@ -1366,16 +1361,16 @@ local function showModeNames()
 end
 
 local function updatePadArrowLeds()
-    if keyboardPadMode == padModeDaw then
-        setLed(padsUpCC, white);
-        setLed(padsDownCC, white);
-    elseif keyboardPadMode == padModeDrum then
+    if keyboardPadMode == padModes.daw then
+        setLed(buttonCCs.padsUp, colours.white);
+        setLed(buttonCCs.padsDown, colours.white);
+    elseif keyboardPadMode == padModes.drum then
         local bank = mpc.controlSurface.pads.CurrentBank.value;
-        setLed(padsUpCC, bank > 0 and white or off);
-        setLed(padsDownCC, bank < numPadBanks - 1 and white or off);
+        setLed(buttonCCs.padsUp, bank > 0 and colours.white or colours.off);
+        setLed(buttonCCs.padsDown, bank < numPadBanks - 1 and colours.white or colours.off);
     else
-        setLed(padsUpCC, off);
-        setLed(padsDownCC, off);
+        setLed(buttonCCs.padsUp, colours.off);
+        setLed(buttonCCs.padsDown, colours.off);
     end
 end
 
@@ -1395,9 +1390,9 @@ local function stepPadBank(delta)
 end
 
 local function setKeyboardPadMode(mode)
-    if mode == padModeStandaloneDrum then
-        mode = padModeDrum;
-    elseif mode ~= padModeDrum and mode ~= padModeDaw then
+    if mode == padModes.standaloneDrum then
+        mode = padModes.drum;
+    elseif mode ~= padModes.drum and mode ~= padModes.daw then
         print(string.format("launchkeyMk4: pad mode %d", mode));
     end
     keyboardPadMode = mode;
@@ -1417,11 +1412,11 @@ local function pressPad(note)
     if column == nil then
         return;
     end
-    if dawPadMode == dawPadModeClips then
+    if dawPadMode == dawPadModes.clips then
         launchkeyMk4.clipMatrixAperture.TriggerClip(column, row);
-    elseif dawPadMode == dawPadModeScenes then
+    elseif dawPadMode == dawPadModes.scenes then
         launchkeyMk4.clipMatrixAperture.TriggerRow(row * 8 + column);
-    elseif dawPadMode == dawPadModeMuteSolo then
+    elseif dawPadMode == dawPadModes.muteSolo then
         local track = bankTrack(column);
         if track == nil then
             return;
@@ -1448,15 +1443,15 @@ local function pressPad(note)
 end
 
 local function pollPads()
-    if keyboardPadMode == padModeDaw
-            and (dawPadMode == dawPadModeClips or dawPadMode == dawPadModeScenes) then
+    if keyboardPadMode == padModes.daw
+            and (dawPadMode == dawPadModes.clips or dawPadMode == dawPadModes.scenes) then
         if clipListeners.dirty then
             clipListeners.dirty = false;
             showPads();
         end
         return;
     end
-    if elapsedSince(lastPadPoll) >= padPollMs then
+    if elapsedSince(lastPadPoll) >= intervals.padPoll then
         lastPadPoll = launchkeyMk4.timer.Now();
         showPads();
     end
@@ -1464,36 +1459,37 @@ end
 
 ----------------------------------------- Routing ---------------------------------------------
 
-local transportCCs = { playCC, stopCC, recordCC, loopCC, metronomeCC, quantiseCC };
+local transportCCs = { buttonCCs.play, buttonCCs.stop, buttonCCs.record, buttonCCs.loop,
+                       buttonCCs.metronome, buttonCCs.quantise };
 
 local function handleButton(cc)
-    if cc >= firstFaderButtonCC and cc < firstFaderButtonCC + 8 then
-        toggleMute(cc - firstFaderButtonCC);
-    elseif cc == armSelectCC then
+    if cc >= buttonCCs.firstFaderButton and cc < buttonCCs.firstFaderButton + 8 then
+        toggleMute(cc - buttonCCs.firstFaderButton);
+    elseif cc == buttonCCs.armSelect then
         stepTrackBank(1);
-    elseif cc == trackBankPreviousCC then
+    elseif cc == buttonCCs.trackBankPrevious then
         -- The bank of the faders and encoders, as in Novation's integrations.
         stepTrackBank(-1);
-    elseif cc == trackBankNextCC then
+    elseif cc == buttonCCs.trackBankNext then
         stepTrackBank(1);
-    elseif cc == trackPreviousCC then
+    elseif cc == buttonCCs.trackPrevious then
         mpc.tracks.currentTrack.Previous();
-    elseif cc == trackNextCC then
+    elseif cc == buttonCCs.trackNext then
         mpc.tracks.currentTrack.Next();
-    elseif (cc == padsUpCC or cc == padsDownCC) and keyboardPadMode == padModeDaw then
-        setDawPadMode(dawPadMode + (cc == padsUpCC and -1 or 1));
-    elseif (cc == padsUpCC or cc == padsDownCC) and keyboardPadMode == padModeDrum then
-        stepPadBank(cc == padsUpCC and -1 or 1);
-    elseif (cc == sceneTopCC or cc == sceneBottomCC) and keyboardPadMode == padModeDaw
-            and dawPadMode == dawPadModeClips then
-        launchkeyMk4.clipMatrixAperture.TriggerRow(cc == sceneTopCC and 0 or 1);
-    elseif cc == encoderUpCC and encoderMode == encoderModePlugin then
+    elseif (cc == buttonCCs.padsUp or cc == buttonCCs.padsDown) and keyboardPadMode == padModes.daw then
+        setDawPadMode(dawPadMode + (cc == buttonCCs.padsUp and -1 or 1));
+    elseif (cc == buttonCCs.padsUp or cc == buttonCCs.padsDown) and keyboardPadMode == padModes.drum then
+        stepPadBank(cc == buttonCCs.padsUp and -1 or 1);
+    elseif (cc == buttonCCs.sceneTop or cc == buttonCCs.sceneBottom) and keyboardPadMode == padModes.daw
+            and dawPadMode == dawPadModes.clips then
+        launchkeyMk4.clipMatrixAperture.TriggerRow(cc == buttonCCs.sceneTop and 0 or 1);
+    elseif cc == buttonCCs.encoderUp and encoderMode == encoderModes.plugin then
         setQLinkBank(math.max(qlinkBank - 1, 0));
-    elseif cc == encoderDownCC and encoderMode == encoderModePlugin then
+    elseif cc == buttonCCs.encoderDown and encoderMode == encoderModes.plugin then
         setQLinkBank(math.min(qlinkBank + 1, numQLinkBanks - 1));
-    elseif cc == encoderUpCC and encoderMode == encoderModeMixer then
+    elseif cc == buttonCCs.encoderUp and encoderMode == encoderModes.mixer then
         setMixerPage(0);
-    elseif cc == encoderDownCC and encoderMode == encoderModeMixer then
+    elseif cc == buttonCCs.encoderDown and encoderMode == encoderModes.mixer then
         setMixerPage(1);
     else
         handleTransport(cc);
@@ -1501,19 +1497,19 @@ local function handleButton(cc)
 end
 
 local function handleFeature(cc, value)
-    if cc == shiftCC then
+    if cc == featureCCs.shift then
         shift = value > 0;
         if shift then
             muteKeyboardDisplays();
         end
-    elseif cc == faderModeCC then
+    elseif cc == featureCCs.faderMode then
         if value == faderModeVolume then
             muteKeyboardDisplays();
             updateTrackLeds();
         end
-    elseif cc == encoderModeCC then
+    elseif cc == featureCCs.encoderMode then
         setEncoderMode(value);
-    elseif cc == padModeCC then
+    elseif cc == featureCCs.padMode then
         setKeyboardPadMode(value);
     else
         print(string.format("launchkeyMk4: feature CC %d = %d", cc, value));
@@ -1524,25 +1520,26 @@ local function scriptCCs()
     local ccs = {};
     local function add(channel, cc) table.insert(ccs, { channel, cc }) end
     for _, cc in ipairs(transportCCs) do
-        add(buttonChannel, cc);
+        add(channels.button, cc);
     end
-    for _, cc in ipairs({ trackPreviousCC, trackNextCC, trackBankPreviousCC, trackBankNextCC,
-                          encoderUpCC, encoderDownCC, armSelectCC,
-                          padsUpCC, padsDownCC, sceneTopCC, sceneBottomCC }) do
-        add(buttonChannel, cc);
+    for _, cc in ipairs({ buttonCCs.trackPrevious, buttonCCs.trackNext,
+                          buttonCCs.trackBankPrevious, buttonCCs.trackBankNext,
+                          buttonCCs.encoderUp, buttonCCs.encoderDown, buttonCCs.armSelect,
+                          buttonCCs.padsUp, buttonCCs.padsDown, buttonCCs.sceneTop, buttonCCs.sceneBottom }) do
+        add(channels.button, cc);
     end
     for i = 0, 7 do
-        add(buttonChannel, firstFaderButtonCC + i);
+        add(channels.button, buttonCCs.firstFaderButton + i);
     end
     -- Every CC of the control and feature channels: the unknown ones are logged, to learn
     -- what the keyboard sends in its other modes.
     for cc = 0, 127 do
-        add(controlChannel, cc);
-        add(featureChannel, cc);
+        add(channels.control, cc);
+        add(channels.feature, cc);
     end
     for i = 0, numEncoders - 1 do
-        add(touchChannel, firstEncoderCC + i);
-        add(touchChannel, firstAbsoluteEncoderCC + i);
+        add(channels.touch, controlCCs.firstEncoder + i);
+        add(channels.touch, controlCCs.firstAbsoluteEncoder + i);
     end
     return ccs;
 end
@@ -1573,42 +1570,42 @@ function launchkeyMk4.HandleMIDINoteOff(channel, note, velocity)
 end
 
 function launchkeyMk4.HandleMIDICC(channel, cc, value)
-    if channel == controlChannel then
-        if cc >= firstEncoderCC and cc < firstEncoderCC + numEncoders then
+    if channel == channels.control then
+        if cc >= controlCCs.firstEncoder and cc < controlCCs.firstEncoder + numEncoders then
             if value == 64 then
                 return;
-            elseif encoderMode == encoderModePlugin then
-                turnEncoder(cc - firstEncoderCC, value);
-            elseif encoderMode == encoderModeTransport then
-                transportEncoders.turn(cc - firstEncoderCC, value);
+            elseif encoderMode == encoderModes.plugin then
+                turnEncoder(cc - controlCCs.firstEncoder, value);
+            elseif encoderMode == encoderModes.transport then
+                transportEncoders.turn(cc - controlCCs.firstEncoder, value);
             end
-        elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
-            turnAbsoluteEncoder(cc - firstAbsoluteEncoderCC, value);
-        elseif cc >= firstFaderCC and cc < firstFaderCC + numFaders then
-            handleFader(cc - firstFaderCC, value);
+        elseif cc >= controlCCs.firstAbsoluteEncoder and cc < controlCCs.firstAbsoluteEncoder + numEncoders then
+            turnAbsoluteEncoder(cc - controlCCs.firstAbsoluteEncoder, value);
+        elseif cc >= controlCCs.firstFader and cc < controlCCs.firstFader + numFaders then
+            handleFader(cc - controlCCs.firstFader, value);
         else
             print(string.format("launchkeyMk4: control CC %d = %d", cc, value));
         end
-    elseif channel == touchChannel then
+    elseif channel == channels.touch then
         if value ~= 127 then
             return;
-        elseif encoderMode == encoderModePlugin then
+        elseif encoderMode == encoderModes.plugin then
             -- CC 85-92 on the full-size MK4, CC 21-28 on the Mini.
-            local first = cc >= firstEncoderCC and firstEncoderCC or firstAbsoluteEncoderCC;
+            local first = cc >= controlCCs.firstEncoder and controlCCs.firstEncoder or controlCCs.firstAbsoluteEncoder;
             local index = qlinkIndex(cc - first);
             showLater(function() showQLink(index) end);
-        elseif encoderMode == encoderModeTransport then
-            if cc >= firstEncoderCC and cc < firstEncoderCC + numEncoders then
-                local i = cc - firstEncoderCC;
+        elseif encoderMode == encoderModes.transport then
+            if cc >= controlCCs.firstEncoder and cc < controlCCs.firstEncoder + numEncoders then
+                local i = cc - controlCCs.firstEncoder;
                 showLater(function() transportEncoders.show(i) end);
             end
-        elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
-            local i = cc - firstAbsoluteEncoderCC;
+        elseif cc >= controlCCs.firstAbsoluteEncoder and cc < controlCCs.firstAbsoluteEncoder + numEncoders then
+            local i = cc - controlCCs.firstAbsoluteEncoder;
             showLater(function() showEncoder(i) end);
         end
-    elseif channel == featureChannel then
+    elseif channel == channels.feature then
         handleFeature(cc, value);
-    elseif channel == buttonChannel and value > 0 then
+    elseif channel == channels.button and value > 0 then
         handleButton(cc);
     end
 end
@@ -1631,14 +1628,14 @@ function launchkeyMk4.HandleTimer()
     if overviewDirty and popupShownSince == nil then
         updateOverview();
     end
-    if pendingScreen ~= nil and elapsedSince(pendingScreenSince) >= screenDelayMs then
+    if pendingScreen ~= nil and elapsedSince(pendingScreenSince) >= intervals.screenDelay then
         local fn = pendingScreen;
         pendingScreen = nil;
         fn();
     end
-    if popupShownSince ~= nil and elapsedSince(popupShownSince) >= popupHoldMs then
+    if popupShownSince ~= nil and elapsedSince(popupShownSince) >= intervals.popupHold then
         popupShownSince = nil;
-        sendSysex(0x04, screenTemporary, 0x00);
+        sendSysex(0x04, screens.temporary, 0x00);
         shownText = nil;
         redrawOverview();
     end
@@ -1649,9 +1646,9 @@ function launchkeyMk4.OnLoad()
     trackBank = 0;
     qlinkBank = 0;
     mixerPage = 0;
-    encoderMode = encoderModePlugin;
-    keyboardPadMode = padModeDrum;
-    dawPadMode = dawPadModeTracks;
+    encoderMode = encoderModes.plugin;
+    keyboardPadMode = padModes.drum;
+    dawPadMode = dawPadModes.tracks;
     boundSends = {};
     padShown = {};
     lastPadPoll = 0;
@@ -1660,16 +1657,16 @@ function launchkeyMk4.OnLoad()
     shownText = nil;
     popupShownSince = nil;
 
-    launchkeyMk4.midiOut.SendMIDINoteOn(dawModeChannel, dawModeNote, 127, dawPort);
-    sendCC(featureChannel, setupCCs.encoderRelative, 127);
+    launchkeyMk4.midiOut.SendMIDINoteOn(channels.dawMode, noteNumbers.dawMode, 127, dawPort);
+    sendCC(channels.feature, featureCCs.encoderRelative, 127);
     -- Without this the faders wait for positions the script never sends.
-    sendCC(featureChannel, setupCCs.faderPickup, 0);
-    sendCC(featureChannel, setupCCs.touchEvents, 127);
-    sendCC(featureChannel, faderModeCC, faderModeVolume);
+    sendCC(channels.feature, featureCCs.faderPickup, 0);
+    sendCC(channels.feature, featureCCs.touchEvents, 127);
+    sendCC(channels.feature, featureCCs.faderMode, faderModeVolume);
     -- The script takes over the Drum pad mode, so that the pads play the MPC pads directly.
-    sendCC(featureChannel, drumTakeoverCC, 1);
-    sendCC(featureChannel, padModeCC, padModeDaw);
-    sendCC(featureChannel, encoderModeCC, encoderModePlugin);
+    sendCC(channels.feature, featureCCs.drumTakeover, 1);
+    sendCC(channels.feature, featureCCs.padMode, padModes.daw);
+    sendCC(channels.feature, featureCCs.encoderMode, encoderModes.plugin);
     centreEncoders();
     muteKeyboardDisplays();
     showModeNames();
@@ -1678,7 +1675,7 @@ function launchkeyMk4.OnLoad()
     for _, m in ipairs(scriptCCs()) do
         script.AddCCToScript(m[1], m[2]);
     end
-    launchkeyMk4.mappings.controlSurface.AddCCToControl(buttonChannel, undoCC, "Undo");
+    launchkeyMk4.mappings.controlSurface.AddCCToControl(channels.button, buttonCCs.undo, "Undo");
 
     -- Listeners are not called on registration: the LEDs are set by hand below.
     for i = 1, #listened, 2 do
@@ -1700,9 +1697,9 @@ function launchkeyMk4.OnLoad()
     -- is never drawn on the MPC screen, and keeps the rows the Scenes need.
     aperture.SetRows(numScenes);
     clipListeners.bind();
-    setKeyboardPadMode(padModeDaw);
+    setKeyboardPadMode(padModes.daw);
 
-    launchkeyMk4.timer.Start(timerIntervalMs);
+    launchkeyMk4.timer.Start(intervals.timer);
     show("MPC", "Launchkey MK4", "Script loaded");
 end
 
@@ -1719,21 +1716,21 @@ function launchkeyMk4.OnUnload()
     for _, m in ipairs(scriptCCs()) do
         script.RemoveCCToScript(m[1], m[2]);
     end
-    launchkeyMk4.mappings.controlSurface.RemoveCCToControl(buttonChannel, undoCC);
+    launchkeyMk4.mappings.controlSurface.RemoveCCToControl(channels.button, buttonCCs.undo);
     unmapPads();
     clipListeners.unbind();
     for _, note in ipairs(dawPadNotes()) do
-        launchkeyMk4.midiOut.SendMIDINoteOn(padChannel, note, 0, dawPort);
+        launchkeyMk4.midiOut.SendMIDINoteOn(channels.pad, note, 0, dawPort);
     end
     for _, target in pairs(modeNameTargets) do
         screenText(target, 0, "");
     end
-    sendCC(featureChannel, drumTakeoverCC, 0);
+    sendCC(channels.feature, featureCCs.drumTakeover, 0);
 
     for _, m in ipairs(scriptCCs()) do
-        if m[1] == buttonChannel then
-            setLed(m[2], off);
+        if m[1] == channels.button then
+            setLed(m[2], colours.off);
         end
     end
-    launchkeyMk4.midiOut.SendMIDINoteOn(dawModeChannel, dawModeNote, 0, dawPort);
+    launchkeyMk4.midiOut.SendMIDINoteOn(channels.dawMode, noteNumbers.dawMode, 0, dawPort);
 end
