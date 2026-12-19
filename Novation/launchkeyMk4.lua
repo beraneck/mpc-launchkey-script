@@ -24,6 +24,9 @@ local metronomeCC = 76;
 local undoCC = 77;
 local trackPreviousCC = 103;
 local trackNextCC = 102;
+-- Shift + Track < / >: the keyboard sends other CCs (seen on the 61; not in the guide).
+local trackBankPreviousCC = 109;
+local trackBankNextCC = 108;
 local encoderUpCC = 51;
 local encoderDownCC = 52;
 local firstFaderButtonCC = 37;          -- 8 buttons under the faders
@@ -132,6 +135,7 @@ local screenDelayMs = 30;
 local shift = false;
 local trackBank = 0;
 local qlinkBank = 0;
+local mixerPage = 0;                    -- encoders in Mixer: 0 volume, 1 pan
 local encoderMode = encoderModePlugin;
 local keyboardPadMode = padModeDrum;
 local dawPadMode = 1;
@@ -313,9 +317,9 @@ local function numTrackBanks()
     return math.max(1, (mpc.tracks.normalTracks.Count.value + 7) // 8);
 end
 
--- Returns and submixes in the MPC's order, then the outputs but Master Out, which stays on
--- fader 9: the banks after the track banks. The MPC lists 16 stereo outputs whatever the
--- hardware: only the first ones are real.
+-- Returns and submixes in the MPC's order, then the outputs: the banks after the track banks.
+-- Master Out is there too, although fader 9 drives it, so that the encoders reach it. The MPC
+-- lists 16 stereo outputs whatever the hardware: only the first ones are real.
 local function mixTracks()
     local tracks, list = mpc.tracks.masterTracks, {};
     for i = 0, tracks.Count.value - 1 do
@@ -328,7 +332,7 @@ local function mixTracks()
     for i = 0, tracks.Count.value - 1 do
         if tracks[i].Type.value == "Output" then
             outputs = outputs + 1;
-            if outputs <= numHardwareOutputs and tracks[i].Name.value ~= "Master Out" then
+            if outputs <= numHardwareOutputs then
                 table.insert(list, tracks[i]);
             end
         end
@@ -363,6 +367,17 @@ local function masterOut()
         end
     end
     return nil;
+end
+
+-- The selected return, submix or output, or nil. Past the normal tracks the selection index
+-- runs on through the master tracks. The selected track's name is not up to date yet when the
+-- index changes: the track is read from the index.
+local function selectedMixTrack()
+    local index = mpc.tracks.currentTrack.Index.value - mpc.tracks.normalTracks.Count.value;
+    if index < 0 or index >= mpc.tracks.masterTracks.Count.value then
+        return nil;
+    end
+    return mpc.tracks.masterTracks[index];
 end
 
 -- The buttons under the faders light in the track colour; a muted track flashes.
@@ -409,11 +424,13 @@ local function bindTracks()
                 property:listen(function() updateMuteLed(i) end, bankListenerId);
                 table.insert(boundTracks, property);
             end
-            -- A pan changed on the MPC moves the encoder too.
-            track.Pan:listen(function()
-                if encoderMode == encoderModeMixer then syncEncoders() end
-            end, bankListenerId);
-            table.insert(boundTracks, track.Pan);
+            -- A volume or a pan changed on the MPC moves the encoder too.
+            for _, property in ipairs({ track.Volume, track.Pan }) do
+                property:listen(function()
+                    if encoderMode == encoderModeMixer then syncEncoders() end
+                end, bankListenerId);
+                table.insert(boundTracks, property);
+            end
         end
     end
     updateTrackLeds();
@@ -430,8 +447,8 @@ local function showTrackBank()
     end
 end
 
-local function nextTrackBank()
-    trackBank = (trackBank + 1) % numBanks();
+local function stepTrackBank(delta)
+    trackBank = (trackBank + delta) % numBanks();
     bindTracks();
     showTrackBank();
 end
@@ -507,33 +524,36 @@ local function charWidth(c)
     return 1;
 end
 
--- The longest start of text that fits on a bold line, cut at a space when it can be.
-local function fitLine(text)
-    local width, last, space = 0, 0, nil;
-    for k = 1, #text do
-        local c = string.sub(text, k, k);
-        width = width + charWidth(c);
-        if width > boldLineWidth then
-            break;
+local wrapName;
+do
+    -- The longest start of text that fits on a bold line, cut at a space when it can be.
+    local function fitLine(text)
+        local width, last, space = 0, 0, nil;
+        for k = 1, #text do
+            local c = string.sub(text, k, k);
+            width = width + charWidth(c);
+            if width > boldLineWidth then
+                break;
+            end
+            last = k;
+            if c == " " then
+                space = k;
+            end
         end
-        last = k;
-        if c == " " then
-            space = k;
+        if last == #text then
+            return text, "";
+        elseif space ~= nil then
+            return string.sub(text, 1, space - 1), string.sub(text, space + 1);
         end
+        return string.sub(text, 1, last), string.sub(text, last + 1);
     end
-    if last == #text then
-        return text, "";
-    elseif space ~= nil then
-        return string.sub(text, 1, space - 1), string.sub(text, space + 1);
-    end
-    return string.sub(text, 1, last), string.sub(text, last + 1);
-end
 
--- A name over two bold lines; what does not fit is dropped.
-local function wrapName(name)
-    local first, rest = fitLine(name);
-    local second = fitLine(rest);
-    return first, second;
+    -- A name over two bold lines; what does not fit is dropped.
+    function wrapName(name)
+        local first, rest = fitLine(name);
+        local second = fitLine(rest);
+        return first, second;
+    end
 end
 
 -- The number and the value on the light line, the name on the two bold ones.
@@ -589,151 +609,157 @@ end
 -- In Plugin, Mixer and Sends the stationary display lists what the encoders drive (Q-Links,
 -- tracks, returns), abbreviated; a touch or a turn shows one in full on the temporary display,
 -- which fades back to the list.
-local overviewListenerId = deviceName .. "Overview";
-local boundNames = {};                  -- names of the bank's Q-Links, listened to
-local overviewShown = nil;              -- text on the stationary display, to send changes only
+-- Lua allows 200 locals in the main chunk: the overview keeps its helpers in a block.
+local updateOverview, unbindOverview, bindOverview;
+do
+    local overviewListenerId = deviceName .. "Overview";
+    local boundNames = {};                  -- names of the bank's Q-Links, listened to
+    local overviewShown = nil;              -- text on the stationary display, to send changes only
 
-local function textWidth(text)
-    local width = 0;
-    for k = 1, #text do
-        width = width + charWidth(string.sub(text, k, k));
-    end
-    return width;
-end
-
-local function cutToWidth(text, width)
-    local used = 0;
-    for k = 1, #text do
-        used = used + charWidth(string.sub(text, k, k));
-        if used > width then
-            return string.sub(text, 1, k - 1);
+    local function textWidth(text)
+        local width = 0;
+        for k = 1, #text do
+            width = width + charWidth(string.sub(text, k, k));
         end
+        return width;
     end
-    return text;
-end
 
--- Without spaces, then without vowels after the first letter, then cut.
-local function abbreviate(name, width)
-    if textWidth(name) <= width then
-        return name;
+    local function cutToWidth(text, width)
+        local used = 0;
+        for k = 1, #text do
+            used = used + charWidth(string.sub(text, k, k));
+            if used > width then
+                return string.sub(text, 1, k - 1);
+            end
+        end
+        return text;
     end
-    local joined = (string.gsub(name, " ", ""));
-    if textWidth(joined) <= width then
-        return joined;
-    end
-    local noVowels = string.sub(joined, 1, 1) .. (string.gsub(string.sub(joined, 2), "[aeiouAEIOU]", ""));
-    return cutToWidth(noVowels, width);
-end
 
--- A first word shared with another label of the line is dropped ("VCF Freq", "VCF Res" ->
--- "Freq", "Res"), down to its initial before a bare number ("Return 1" -> "R1").
-local function dropSharedWords(names)
-    local out = {};
-    for i, name in ipairs(names) do
-        local word, rest = string.match(name, "^(%S+)%s+(.+)$");
-        out[i] = name;
-        if word ~= nil then
-            for j, other in ipairs(names) do
-                if j ~= i and string.match(other, "^(%S+)") == word then
-                    out[i] = string.match(rest, "^%d+$") and string.sub(word, 1, 1) .. rest or rest;
-                    break;
+    -- Without spaces, then without vowels after the first letter, then cut.
+    local function abbreviate(name, width)
+        if textWidth(name) <= width then
+            return name;
+        end
+        local joined = (string.gsub(name, " ", ""));
+        if textWidth(joined) <= width then
+            return joined;
+        end
+        local noVowels = string.sub(joined, 1, 1) .. (string.gsub(string.sub(joined, 2), "[aeiouAEIOU]", ""));
+        return cutToWidth(noVowels, width);
+    end
+
+    -- A first word shared with another label of the line is dropped ("VCF Freq", "VCF Res" ->
+    -- "Freq", "Res"), down to its initial before a bare number ("Return 1" -> "R1").
+    local function dropSharedWords(names)
+        local out = {};
+        for i, name in ipairs(names) do
+            local word, rest = string.match(name, "^(%S+)%s+(.+)$");
+            out[i] = name;
+            if word ~= nil then
+                for j, other in ipairs(names) do
+                    if j ~= i and string.match(other, "^(%S+)") == word then
+                        out[i] = string.match(rest, "^%d+$") and string.sub(word, 1, 1) .. rest or rest;
+                        break;
+                    end
                 end
             end
         end
+        return out;
     end
-    return out;
-end
 
-local function namesLine(names)
-    names = dropSharedWords(names);
-    local width = (boldLineWidth - (qlinksPerRow - 1) * charWidth(" ")) / qlinksPerRow;
-    for i, name in ipairs(names) do
-        names[i] = abbreviate((name == nil or name == "") and "-" or name, width);
+    local function namesLine(names)
+        names = dropSharedWords(names);
+        local width = (boldLineWidth - (qlinksPerRow - 1) * charWidth(" ")) / qlinksPerRow;
+        for i, name in ipairs(names) do
+            names[i] = abbreviate((name == nil or name == "") and "-" or name, width);
+        end
+        return table.concat(names, " ");
     end
-    return table.concat(names, " ");
-end
 
--- The title and the names of the encoders' targets in the current mode, or a title and a
--- message, or nil.
-local function overviewContent()
-    local names = {};
-    if encoderMode == encoderModePlugin then
+    -- The title and the names of the encoders' targets in the current mode, or a title and a
+    -- message, or nil.
+    local function overviewContent()
+        local names = {};
+        if encoderMode == encoderModePlugin then
+            local numQLinks = mpc.controlSurface.qlinks.GetNumQLinks();
+            for encoder = 0, numEncoders - 1 do
+                local index = qlinkIndex(encoder);
+                table.insert(names, index < numQLinks and mpc.controlSurface.qlinks[index].TargetName.value or "");
+            end
+            return string.format("Q-Links %d/%d", qlinkBank + 1, numQLinkBanks), names;
+        elseif encoderMode == encoderModeMixer then
+            for i = 0, numEncoders - 1 do
+                local track = bankTrack(i);
+                table.insert(names, track ~= nil and track.Name.value or "");
+            end
+            local page = mixerPage == 0 and "Volume" or "Pan";
+            if isMixBank() then
+                return page .. ": returns", names;
+            end
+            return string.format("%s %d-%d", page, trackBank * 8 + 1, trackBank * 8 + 8), names;
+        elseif encoderMode == encoderModeSends then
+            local track = selectedTrack();
+            if track == nil then
+                -- Returns, submixes and outputs have no sends.
+                return "Sends: " .. mpc.tracks.currentTrack.Name.value, nil, "No sends";
+            end
+            for n = 1, numSends do
+                table.insert(names, returnName(n));
+            end
+            return "Sends: " .. track.Name.value, names;
+        end
+        return nil;
+    end
+
+    function updateOverview()
+        overviewDirty = false;
+        local title, names, message = overviewContent();
+        local lines;
+        if title == nil then
+            lines = { "", "", "" };
+        elseif names == nil then
+            lines = { title, message, "" };
+        else
+            lines = { title, namesLine({ table.unpack(names, 1, qlinksPerRow) }),
+                      #names > qlinksPerRow and namesLine({ table.unpack(names, qlinksPerRow + 1) }) or "" };
+        end
+        local text = table.concat(lines, "\n");
+        if text == overviewShown then
+            return;
+        end
+        overviewShown = text;
+        -- Configure, write, then trigger: text alone does not refresh the display.
+        sendSysex(0x04, screenStationary, 0x02);
+        for line = 0, 2 do
+            screenText(screenStationary, line, lines[line + 1]);
+        end
+        sendSysex(0x04, screenStationary, 0x7F);
+    end
+
+    function unbindOverview()
+        for _, property in ipairs(boundNames) do
+            property:stopListening(overviewListenerId);
+        end
+        boundNames = {};
+    end
+
+    -- In Plugin, listens to the names of the bank's Q-Links: they change with the MPC screen or
+    -- plugin tab. Track names are read again on bank and selection changes only.
+    function bindOverview()
+        unbindOverview();
+        overviewShown = nil;
+        overviewDirty = true;
+        if encoderMode ~= encoderModePlugin then
+            return;
+        end
         local numQLinks = mpc.controlSurface.qlinks.GetNumQLinks();
         for encoder = 0, numEncoders - 1 do
             local index = qlinkIndex(encoder);
-            table.insert(names, index < numQLinks and mpc.controlSurface.qlinks[index].TargetName.value or "");
-        end
-        return string.format("Q-Links %d/%d", qlinkBank + 1, numQLinkBanks), names;
-    elseif encoderMode == encoderModeMixer then
-        for i = 0, numEncoders - 1 do
-            local track = bankTrack(i);
-            table.insert(names, track ~= nil and track.Name.value or "");
-        end
-        local title = isMixBank() and "Pan: outputs"
-            or string.format("Pan %d-%d", trackBank * 8 + 1, trackBank * 8 + 8);
-        return title, names;
-    elseif encoderMode == encoderModeSends then
-        local track = selectedTrack();
-        if track == nil then
-            -- Returns, submixes and outputs have no sends.
-            return "Sends: " .. mpc.tracks.currentTrack.Name.value, nil, "No sends";
-        end
-        for n = 1, numSends do
-            table.insert(names, returnName(n));
-        end
-        return "Sends: " .. track.Name.value, names;
-    end
-    return nil;
-end
-
-local function updateOverview()
-    overviewDirty = false;
-    local title, names, message = overviewContent();
-    local lines;
-    if title == nil then
-        lines = { "", "", "" };
-    elseif names == nil then
-        lines = { title, message, "" };
-    else
-        lines = { title, namesLine({ table.unpack(names, 1, qlinksPerRow) }),
-                  #names > qlinksPerRow and namesLine({ table.unpack(names, qlinksPerRow + 1) }) or "" };
-    end
-    local text = table.concat(lines, "\n");
-    if text == overviewShown then
-        return;
-    end
-    overviewShown = text;
-    -- Configure, write, then trigger: text alone does not refresh the display.
-    sendSysex(0x04, screenStationary, 0x02);
-    for line = 0, 2 do
-        screenText(screenStationary, line, lines[line + 1]);
-    end
-    sendSysex(0x04, screenStationary, 0x7F);
-end
-
-local function unbindOverview()
-    for _, property in ipairs(boundNames) do
-        property:stopListening(overviewListenerId);
-    end
-    boundNames = {};
-end
-
--- In Plugin, listens to the names of the bank's Q-Links: they change with the MPC screen or
--- plugin tab. Track names are read again on bank and selection changes only.
-local function bindOverview()
-    unbindOverview();
-    overviewShown = nil;
-    overviewDirty = true;
-    if encoderMode ~= encoderModePlugin then
-        return;
-    end
-    local numQLinks = mpc.controlSurface.qlinks.GetNumQLinks();
-    for encoder = 0, numEncoders - 1 do
-        local index = qlinkIndex(encoder);
-        if index < numQLinks then
-            local property = mpc.controlSurface.qlinks[index].TargetName;
-            property:listen(function() overviewDirty = true end, overviewListenerId);
-            table.insert(boundNames, property);
+            if index < numQLinks then
+                local property = mpc.controlSurface.qlinks[index].TargetName;
+                property:listen(function() overviewDirty = true end, overviewListenerId);
+                table.insert(boundNames, property);
+            end
         end
     end
 end
@@ -756,8 +782,23 @@ end
 
 ----------------------------------------- Pan and sends ---------------------------------------
 
--- In the encoder mode "Mixer", the encoders drive the pan of the 8 tracks of the fader bank;
--- in "Sends", encoders 1-4 drive the sends of the selected track, when it is a normal track.
+-- In the encoder mode "Mixer", the encoders drive the volume (page 1) or the pan (page 2) of
+-- the 8 tracks of the bank, as in Novation's DAW integrations: the arrows beside the encoders
+-- choose the page. In "Sends", encoders 1-4 drive the sends of the selected track, when it is a
+-- normal track.
+
+local function updateMixerPageLeds()
+    setLed(encoderUpCC, mixerPage == 1 and white or off);
+    setLed(encoderDownCC, mixerPage == 0 and white or off);
+end
+
+local function setMixerPage(page)
+    mixerPage = page;
+    updateMixerPageLeds();
+    syncEncoders();
+    overviewDirty = true;
+    show("Mixer", page == 0 and "Volume" or "Pan", "");
+end
 
 local function sendProperty(track, n)
     if track == nil or n > numSends then
@@ -770,7 +811,10 @@ end
 local function encoderProperty(i)
     if encoderMode == encoderModeMixer then
         local track = bankTrack(i);
-        return track ~= nil and track.Pan or nil, track;
+        if track == nil then
+            return nil;
+        end
+        return mixerPage == 0 and track.Volume or track.Pan, track;
     elseif encoderMode == encoderModeSends then
         local track = selectedTrack();
         return sendProperty(track, i + 1), track;
@@ -790,6 +834,8 @@ local function showEncoder(i)
     local property, track = encoderProperty(i);
     if property == nil then
         return;
+    elseif encoderMode == encoderModeMixer and mixerPage == 0 then
+        showVolume(track, "Volume");
     elseif encoderMode == encoderModeMixer then
         show("Pan", track.Name.value, panText(property.value));
     else
@@ -871,6 +917,8 @@ local function setEncoderMode(mode)
     end
     if mode == encoderModePlugin then
         updateQLinkBankLeds();
+    elseif mode == encoderModeMixer then
+        updateMixerPageLeds();
     else
         setLed(encoderUpCC, off);
         setLed(encoderDownCC, off);
@@ -879,9 +927,34 @@ local function setEncoderMode(mode)
     syncEncoders();
 end
 
+-- The bank of the faders and encoders follows the selected track when it leaves the bank, as
+-- in Novation's Ableton integration; the Mini has no other way to change banks. The outputs
+-- left out of the banks leave it where it is.
+local function selectedTrackBank()
+    local index = mpc.tracks.currentTrack.Index.value;
+    if index < mpc.tracks.normalTracks.Count.value then
+        return index // 8;
+    end
+    local selected = selectedMixTrack();
+    if selected == nil then
+        return nil;
+    end
+    for k, track in ipairs(mixTracks()) do
+        if track.Name.value == selected.Name.value then
+            return numTrackBanks() + (k - 1) // 8;
+        end
+    end
+    return nil;
+end
+
 local function onSelectedTrack()
     showLater(showCurrentTrack);
     overviewDirty = true;
+    local bank = selectedTrackBank();
+    if bank ~= nil and bank ~= trackBank then
+        trackBank = bank;
+        bindTracks();
+    end
     if encoderMode == encoderModeSends then
         bindSends();
         syncEncoders();
@@ -1036,10 +1109,17 @@ end
 -- flashing red when armed.
 local function showTracks()
     local selected = mpc.tracks.currentTrack.Index.value;
+    local selectedMix = selectedMixTrack();
     for column = 0, 7 do
         local track = bankTrack(column);
-        if track == nil or isMixBank() then
+        if track == nil then
             showPad(padNote(column, 0), "off");
+            showPad(padNote(column, 1), "off");
+        elseif isMixBank() then
+            -- Returns, submixes and outputs: select only, they cannot be armed.
+            local colour = track.Colour.value & 0xFFFFFF;
+            local isSelected = selectedMix ~= nil and selectedMix.Name.value == track.Name.value;
+            showPad(padNote(column, 0), "rgb", isSelected and whiteArgb or (colour == 0 and dimmed(whiteArgb) or colour));
             showPad(padNote(column, 1), "off");
         else
             local colour = track.Colour.value & 0xFFFFFF;
@@ -1096,7 +1176,7 @@ end
 local function showModeNames()
     screenText(modeNameTargets.drumPads, 0, "MPC Pads");
     screenText(modeNameTargets.dawPads, 0, dawPadModeNames[dawPadMode]);
-    screenText(modeNameTargets.mixer, 0, "Pan");
+    screenText(modeNameTargets.mixer, 0, "Mixer");
     screenText(modeNameTargets.plugin, 0, "Q-Links");
 end
 
@@ -1176,12 +1256,14 @@ local function pressPad(note)
             track.Solo.value = not track.Solo.value;
             show("Solo", track.Name.value, track.Solo.value and "On" or "Off");
         end
-    elseif not isMixBank() then
+    else
         local track = bankTrack(column);
         if track == nil then
             return;
         elseif row == 0 then
             mpc.tracks.SetCurrentTrack(track.Name.value);
+        elseif isMixBank() then
+            return;
         else
             track.RecArm.value = not track.RecArm.value;
             show("Rec arm", track.Name.value, track.RecArm.value and "On" or "Off");
@@ -1204,7 +1286,12 @@ local function handleButton(cc)
     if cc >= firstFaderButtonCC and cc < firstFaderButtonCC + 8 then
         toggleMute(cc - firstFaderButtonCC);
     elseif cc == armSelectCC then
-        nextTrackBank();
+        stepTrackBank(1);
+    elseif cc == trackBankPreviousCC then
+        -- The bank of the faders and encoders, as in Novation's integrations.
+        stepTrackBank(-1);
+    elseif cc == trackBankNextCC then
+        stepTrackBank(1);
     elseif cc == trackPreviousCC then
         mpc.tracks.currentTrack.Previous();
     elseif cc == trackNextCC then
@@ -1220,6 +1307,10 @@ local function handleButton(cc)
         setQLinkBank(math.max(qlinkBank - 1, 0));
     elseif cc == encoderDownCC and encoderMode == encoderModePlugin then
         setQLinkBank(math.min(qlinkBank + 1, numQLinkBanks - 1));
+    elseif cc == encoderUpCC and encoderMode == encoderModeMixer then
+        setMixerPage(0);
+    elseif cc == encoderDownCC and encoderMode == encoderModeMixer then
+        setMixerPage(1);
     else
         handleTransport(cc);
     end
@@ -1251,7 +1342,8 @@ local function scriptCCs()
     for _, cc in ipairs(transportCCs) do
         add(buttonChannel, cc);
     end
-    for _, cc in ipairs({ trackPreviousCC, trackNextCC, encoderUpCC, encoderDownCC, armSelectCC,
+    for _, cc in ipairs({ trackPreviousCC, trackNextCC, trackBankPreviousCC, trackBankNextCC,
+                          encoderUpCC, encoderDownCC, armSelectCC,
                           padsUpCC, padsDownCC, sceneTopCC, sceneBottomCC }) do
         add(buttonChannel, cc);
     end
@@ -1357,6 +1449,7 @@ function launchkeyMk4.OnLoad()
     shift = false;
     trackBank = 0;
     qlinkBank = 0;
+    mixerPage = 0;
     encoderMode = encoderModePlugin;
     keyboardPadMode = padModeDrum;
     dawPadMode = dawPadModeTracks;
@@ -1375,7 +1468,7 @@ function launchkeyMk4.OnLoad()
     sendCC(featureChannel, faderModeCC, faderModeVolume);
     -- The script takes over the Drum pad mode, so that the pads play the MPC pads directly.
     sendCC(featureChannel, drumTakeoverCC, 1);
-    sendCC(featureChannel, padModeCC, padModeDrum);
+    sendCC(featureChannel, padModeCC, padModeDaw);
     sendCC(featureChannel, encoderModeCC, encoderModePlugin);
     centreEncoders();
     muteKeyboardDisplays();
@@ -1397,6 +1490,7 @@ function launchkeyMk4.OnLoad()
     updateMetronomeLed();
     updateQuantiseLed();
     updateQLinkBankLeds();
+    trackBank = selectedTrackBank() or 0;
     bindTracks();
     bindOverview();
 
@@ -1404,7 +1498,7 @@ function launchkeyMk4.OnLoad()
     aperture.SetColumns(8);
     aperture.SetRows(2);
     aperture.SetLabel("Launchkey");
-    setKeyboardPadMode(padModeDrum);
+    setKeyboardPadMode(padModeDaw);
 
     launchkeyMk4.timer.Start(timerIntervalMs);
     show("MPC", "Launchkey MK4", "Script loaded");
