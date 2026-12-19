@@ -129,6 +129,9 @@ local timerIntervalMs = 30;
 local padPollMs = 90;
 -- Q-Link values and volumes are read back after the MPC has applied the change.
 local screenDelayMs = 30;
+-- A pop-up over the encoder overview gives way to it after this long without a new value or
+-- touch, instead of the keyboard's display timeout. The encoders send no release.
+local popupHoldMs = 600;
 
 ------------------------------------- SHARED VARIABLES ----------------------------------------
 
@@ -147,6 +150,7 @@ local boundTracks = {};                 -- properties listened to for the curren
 local pendingScreen = nil;              -- function showing the screen, and when
 local pendingScreenSince = 0;
 local shownText = nil;                  -- last text of show(), to bring it back without a blink
+local popupShownSince = nil;            -- a pop-up covers the overview since then, or nil
 local overviewDirty = false;            -- the encoders' targets changed: redraw at the next tick
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
@@ -191,25 +195,31 @@ end
 -- text on the stationary display, which stays.
 local function show(title, name, value)
     local text = table.concat({ tostring(title), tostring(name), tostring(value) }, "\n");
+    -- In Plugin, Mixer and Sends the stationary display holds the overview, drawn again when
+    -- the pop-up closes.
+    if encoderMode == encoderModePlugin or encoderMode == encoderModeMixer
+        or encoderMode == encoderModeSends then
+        popupShownSince = launchkeyMk4.timer.Now();
+    end
     if text == shownText then
         -- Shift + turn sends a touch at every step: only keep the same text up.
         sendSysex(0x04, screenTemporary, 0x7F);
         return;
     end
     shownText = text;
-    -- A temporary display already up does not refresh: cancel it first.
-    sendSysex(0x04, screenTemporary, 0x00);
-    -- In Plugin, Mixer and Sends the stationary display keeps the overview.
-    local overview = encoderMode == encoderModePlugin or encoderMode == encoderModeMixer
-        or encoderMode == encoderModeSends;
-    local targets = overview and { screenTemporary } or { screenStationary, screenTemporary };
-    for _, target in ipairs(targets) do
+    -- The stationary display takes the same text first, so that the overview does not show
+    -- through while the temporary display is cancelled. Configure, write, then trigger.
+    local function write(target)
         sendSysex(0x04, target, 0x02);
         screenText(target, 0, title);
         screenText(target, 1, name);
         screenText(target, 2, value);
+        sendSysex(0x04, target, 0x7F);
     end
-    sendSysex(0x04, screenTemporary, 0x7F);
+    write(screenStationary);
+    -- A temporary display already up does not refresh: cancel it first.
+    sendSysex(0x04, screenTemporary, 0x00);
+    write(screenTemporary);
 end
 
 local function showLater(fn)
@@ -610,7 +620,7 @@ end
 -- tracks, returns), abbreviated; a touch or a turn shows one in full on the temporary display,
 -- which fades back to the list.
 -- Lua allows 200 locals in the main chunk: the overview keeps its helpers in a block.
-local updateOverview, unbindOverview, bindOverview;
+local updateOverview, redrawOverview, unbindOverview, bindOverview;
 do
     local overviewListenerId = deviceName .. "Overview";
     local boundNames = {};                  -- names of the bank's Q-Links, listened to
@@ -777,6 +787,12 @@ do
             screenText(screenStationary, line, lines[line + 1]);
         end
         sendSysex(0x04, screenStationary, 0x7F);
+    end
+
+    -- After a pop-up, which wrote over it.
+    function redrawOverview()
+        overviewShown = nil;
+        updateOverview();
     end
 
     function unbindOverview()
@@ -1478,13 +1494,19 @@ function launchkeyMk4.HandleTimer()
         return;
     end
     pollPads();
-    if overviewDirty then
+    if overviewDirty and popupShownSince == nil then
         updateOverview();
     end
     if pendingScreen ~= nil and elapsedSince(pendingScreenSince) >= screenDelayMs then
         local fn = pendingScreen;
         pendingScreen = nil;
         fn();
+    end
+    if popupShownSince ~= nil and elapsedSince(popupShownSince) >= popupHoldMs then
+        popupShownSince = nil;
+        sendSysex(0x04, screenTemporary, 0x00);
+        shownText = nil;
+        redrawOverview();
     end
 end
 
@@ -1502,6 +1524,7 @@ function launchkeyMk4.OnLoad()
     boundTracks = {};
     pendingScreen = nil;
     shownText = nil;
+    popupShownSince = nil;
 
     launchkeyMk4.midiOut.SendMIDINoteOn(dawModeChannel, dawModeNote, 127, dawPort);
     sendCC(featureChannel, encoderRelativeCC, 127);
