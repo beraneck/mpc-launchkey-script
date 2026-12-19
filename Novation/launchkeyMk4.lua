@@ -74,9 +74,9 @@ local padModeDaw = 2;
 local encoderModeMixer = 1;
 local encoderModePlugin = 2;
 local encoderModeSends = 4;
-local encoderRelativeCC = 69;
-local faderPickupCC = 70;
-local touchEventsCC = 71;
+local encoderModeTransport = 5;
+-- Set once at load: relative encoders in Plugin, fader pickup, touch events.
+local setupCCs = { encoderRelative = 69, faderPickup = 70, touchEvents = 71 };
 local faderModeVolume = 1;
 
 local dawModeChannel = 15;
@@ -195,10 +195,10 @@ end
 -- text on the stationary display, which stays.
 local function show(title, name, value)
     local text = table.concat({ tostring(title), tostring(name), tostring(value) }, "\n");
-    -- In Plugin, Mixer and Sends the stationary display holds the overview, drawn again when
-    -- the pop-up closes.
+    -- In the encoder modes the stationary display holds the overview, drawn again when the
+    -- pop-up closes.
     if encoderMode == encoderModePlugin or encoderMode == encoderModeMixer
-        or encoderMode == encoderModeSends then
+        or encoderMode == encoderModeSends or encoderMode == encoderModeTransport then
         popupShownSince = launchkeyMk4.timer.Now();
     end
     if text == shownText then
@@ -272,29 +272,45 @@ local function updateQuantiseLed()
     setLed(quantiseCC, mpc.sequencer.quantiser.Enabled.value and white or off);
 end
 
-local function handleTransport(cc)
-    local sequencer = mpc.sequencer;
-    if cc == playCC then
-        sequencer.TogglePlay();
-    elseif cc == stopCC then
-        -- Stop while stopped would move the playhead back to the start.
-        if sequencer.Playing.value then
-            sequencer.Stop();
+local handleTransport;
+do
+    -- Two presses of Stop within this time stop all sound, as on the MPC.
+    local doubleStopMs = 400;
+    local lastStopAt = nil;
+
+    function handleTransport(cc)
+        local sequencer = mpc.sequencer;
+        if cc == playCC and shift then
+            sequencer.PlayStart();
+        elseif cc == playCC then
+            sequencer.TogglePlay();
+        elseif cc == stopCC then
+            if lastStopAt ~= nil and elapsedSince(lastStopAt) < doubleStopMs then
+                lastStopAt = nil;
+                mpc.controlSurface.stop.DoublePress();
+                show("Stop", "All sound", "");
+                return;
+            end
+            lastStopAt = launchkeyMk4.timer.Now();
+            -- Stop while stopped would move the playhead back to the start.
+            if sequencer.Playing.value then
+                sequencer.Stop();
+            end
+        elseif cc == recordCC then
+            if isRecording() then
+                sequencer.RecordOff();
+            elseif shift then
+                sequencer.Record();
+            else
+                sequencer.Overdub();
+            end
+        elseif cc == loopCC then
+            sequencer.Loop.value = not sequencer.Loop.value;
+        elseif cc == metronomeCC then
+            sequencer.MetronomeEnabled.value = not sequencer.MetronomeEnabled.value;
+        elseif cc == quantiseCC then
+            sequencer.quantiser.Enabled.value = not sequencer.quantiser.Enabled.value;
         end
-    elseif cc == recordCC then
-        if isRecording() then
-            sequencer.RecordOff();
-        elseif shift then
-            sequencer.Record();
-        else
-            sequencer.Overdub();
-        end
-    elseif cc == loopCC then
-        sequencer.Loop.value = not sequencer.Loop.value;
-    elseif cc == metronomeCC then
-        sequencer.MetronomeEnabled.value = not sequencer.MetronomeEnabled.value;
-    elseif cc == quantiseCC then
-        sequencer.quantiser.Enabled.value = not sequencer.quantiser.Enabled.value;
     end
 end
 
@@ -760,6 +776,8 @@ do
                 table.insert(names, returnName(n));
             end
             return "Sends: " .. track.Name.value, names;
+        elseif encoderMode == encoderModeTransport then
+            return "Transport", { "Beat", "Bar", "Event", "Grid", "Swing", "Count-in", "", "Tempo" };
         end
         return nil;
     end
@@ -964,6 +982,80 @@ local function turnAbsoluteEncoder(i, value)
     if property ~= nil then
         property.value = value / 127;
         showLater(function() showEncoder(i) end);
+    end
+end
+
+---------------------------------------- Transport encoders -----------------------------------
+
+-- In the encoder mode "Transport", close to Novation's DAW integrations: encoder 1 moves the
+-- playhead by beats, 2 by bars, 3 from note to note, 4 and 5 set the quantise grid and swing,
+-- 6 the count-in, 8 the tempo. The MPC offers no zoom, markers or settable loop points.
+local transportEncoders = {};          -- turn(i, value), show(i)
+do
+    local ticksPerBeat = 960;
+    local beatsPerBar = 4;                  -- the script cannot read the time signature
+    local grids = { "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64", "1/64T" };
+
+    local function positionText()
+        local ticks = mpc.sequencer.PlayheadPosition();
+        local beats = ticks // ticksPerBeat;
+        return string.format("%d.%d.%03d", beats // beatsPerBar + 1, beats % beatsPerBar + 1,
+            ticks % ticksPerBeat);
+    end
+
+    local function gridIndex()
+        local current = mpc.sequencer.quantiser.GetTimeDivision();
+        for k, grid in ipairs(grids) do
+            if grid == current then
+                return k;
+            end
+        end
+        return 5;
+    end
+
+    function transportEncoders.show(i)
+        local sequencer = mpc.sequencer;
+        if i <= 2 then
+            show("Transport", "Position", positionText());
+        elseif i == 3 then
+            show("Transport", "Grid", sequencer.quantiser.GetTimeDivision());
+        elseif i == 4 then
+            show("Transport", "Swing", string.format("%g", sequencer.quantiser.GetSwing()));
+        elseif i == 5 then
+            local on = sequencer.GetCountInEnable();
+            show("Transport", "Count-in", (on and on ~= 0) and "On" or "Off");
+        elseif i == 7 then
+            show("Transport", "Tempo", string.format("%.1f BPM", sequencer.GetBPM()));
+        end
+    end
+
+    function transportEncoders.turn(i, value)
+        local delta, sequencer = step(value), mpc.sequencer;
+        if i == 0 then
+            sequencer.JumpByBeat(delta);
+        elseif i == 1 then
+            sequencer.JumpByBar(delta);
+        elseif i == 2 then
+            for _ = 1, math.abs(delta) do
+                if delta > 0 then
+                    sequencer.EventForward();
+                else
+                    sequencer.EventBack();
+                end
+            end
+        elseif i == 3 then
+            sequencer.quantiser.SetTimeDivision(grids[math.max(1, math.min(#grids, gridIndex() + delta))]);
+        elseif i == 4 then
+            local quantiser = sequencer.quantiser;
+            quantiser.SetSwing(math.max(0, math.min(100, quantiser.GetSwing() + delta)));
+        elseif i == 5 then
+            sequencer.SetCountInEnable(delta > 0);
+        elseif i == 7 then
+            sequencer.SetBPM(math.max(30, math.min(300, sequencer.GetBPM() + delta)));
+        else
+            return;
+        end
+        showLater(function() transportEncoders.show(i) end);
     end
 end
 
@@ -1449,8 +1541,12 @@ end
 function launchkeyMk4.HandleMIDICC(channel, cc, value)
     if channel == controlChannel then
         if cc >= firstEncoderCC and cc < firstEncoderCC + numEncoders then
-            if value ~= 64 and encoderMode == encoderModePlugin then
+            if value == 64 then
+                return;
+            elseif encoderMode == encoderModePlugin then
                 turnEncoder(cc - firstEncoderCC, value);
+            elseif encoderMode == encoderModeTransport then
+                transportEncoders.turn(cc - firstEncoderCC, value);
             end
         elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
             turnAbsoluteEncoder(cc - firstAbsoluteEncoderCC, value);
@@ -1467,6 +1563,11 @@ function launchkeyMk4.HandleMIDICC(channel, cc, value)
             local first = cc >= firstEncoderCC and firstEncoderCC or firstAbsoluteEncoderCC;
             local index = qlinkIndex(cc - first);
             showLater(function() showQLink(index) end);
+        elseif encoderMode == encoderModeTransport then
+            if cc >= firstEncoderCC and cc < firstEncoderCC + numEncoders then
+                local i = cc - firstEncoderCC;
+                showLater(function() transportEncoders.show(i) end);
+            end
         elseif cc >= firstAbsoluteEncoderCC and cc < firstAbsoluteEncoderCC + numEncoders then
             local i = cc - firstAbsoluteEncoderCC;
             showLater(function() showEncoder(i) end);
@@ -1526,10 +1627,10 @@ function launchkeyMk4.OnLoad()
     popupShownSince = nil;
 
     launchkeyMk4.midiOut.SendMIDINoteOn(dawModeChannel, dawModeNote, 127, dawPort);
-    sendCC(featureChannel, encoderRelativeCC, 127);
+    sendCC(featureChannel, setupCCs.encoderRelative, 127);
     -- Without this the faders wait for positions the script never sends.
-    sendCC(featureChannel, faderPickupCC, 0);
-    sendCC(featureChannel, touchEventsCC, 127);
+    sendCC(featureChannel, setupCCs.faderPickup, 0);
+    sendCC(featureChannel, setupCCs.touchEvents, 127);
     sendCC(featureChannel, faderModeCC, faderModeVolume);
     -- The script takes over the Drum pad mode, so that the pads play the MPC pads directly.
     sendCC(featureChannel, drumTakeoverCC, 1);

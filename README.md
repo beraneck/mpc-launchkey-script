@@ -16,8 +16,8 @@ encoders' targets on the screen.
 
 | Launchkey | MPC |
 | --- | --- |
-| Play | Play / stop |
-| Stop | Stop (only while playing) |
+| Play | Play / stop; Shift + Play: play from the start |
+| Stop | Stop (only while playing); twice quickly: stop all sound, as on the MPC |
 | Record | Overdub; Shift + Record: record; while recording: record off |
 | Loop, Metronome, Quantise | Toggle; the LEDs follow the MPC |
 | Undo | Undo |
@@ -55,11 +55,12 @@ script renames the modes on the keyboard's screen.
 | Plugin | Q-Links | The 16 Q-Links, 8 at a time, in one of six banks (see below) |
 | Mixer | Mixer | Volume (arrows beside the encoders: up) or pan (down) of the 8 tracks of the bank |
 | Sends | Sends | Encoders 1-4: sends 1-4 of the selected track |
-| Transport, custom modes | | Not used by the script |
+| Transport | Transport | Playhead, quantise and tempo (see below) |
+| Custom modes | | Not used by the script |
 
-- In Plugin, Mixer and Sends the screen lists what the 8 encoders drive,
-  abbreviated: the Q-Links of the bank, the tracks of the bank or the returns
-  ("Q-Links 3/6", "Volume 9-16", "Sends: Piano"). It follows the MPC when its
+- In the four modes the screen lists what the 8 encoders drive, abbreviated:
+  the Q-Links of the bank, the tracks of the bank, the returns or the
+  transport controls ("Q-Links 3/6", "Volume 9-16", "Sends: Piano"). It follows the MPC when its
   screen, plugin tab, track bank or selected track changes.
 - Touching an encoder shows its target and value on the screen; Shift + turn
   shows the Q-Link without changing it. The list comes back 0.6 s after the
@@ -68,6 +69,24 @@ script renames the modes on the keyboard's screen.
   on slow ones.
 - In Mixer and Sends the keyboard takes the current value of the MPC: no jump
   on the first turn.
+
+### Transport
+
+Close to Novation's DAW integrations, with what the MPC offers: it has no
+zoom or markers, and its loop points cannot be set from a script.
+
+| Encoder | MPC |
+| --- | --- |
+| 1 | Playhead, by beats |
+| 2 | Playhead, by bars |
+| 3 | Playhead, to the previous / next event |
+| 4 | Quantise grid (1/4 to 1/64T) |
+| 5 | Swing |
+| 6 | Count-in: on (right) / off (left) |
+| 8 | Tempo, 1 BPM per step |
+
+The position is shown in bars, beats and ticks, counted in 4/4: the script
+cannot read the time signature.
 
 ### Q-Link banks
 
