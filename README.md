@@ -85,8 +85,12 @@ zoom or markers, and its loop points cannot be set from a script.
 | 6 | Count-in: on (right) / off (left) |
 | 8 | Tempo, 1 BPM per step |
 
-The position is shown in bars, beats and ticks, counted in 4/4: the script
-cannot read the time signature.
+Encoders 1-3 move the playhead only while the sequencer is stopped: while
+playing, the MPC sent the playhead back near the start, and stepping through
+events froze it. To move it while playing, use the Q-Link the MPC gives the
+sequence position on some screens, from the Plugin mode. The position is shown
+in bars, beats and ticks, counted in 4/4: the script cannot read the time
+signature.
 
 ### Q-Link banks
 

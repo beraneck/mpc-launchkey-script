@@ -1026,17 +1026,21 @@ do
 
     function transportEncoders.turn(i, value)
         local delta, sequencer = step(value), mpc.sequencer;
-        if i == 0 then
+        if i <= 2 and sequencer.Playing.value then
+            -- While playing, the jumps sent the playhead back near the start, and EventForward
+            -- or EventBack froze the MPC.
+            show("Transport", "Position", "Stop first");
+            return;
+        elseif i == 0 then
             sequencer.JumpByBeat(delta);
         elseif i == 1 then
             sequencer.JumpByBar(delta);
         elseif i == 2 then
-            for _ = 1, math.abs(delta) do
-                if delta > 0 then
-                    sequencer.EventForward();
-                else
-                    sequencer.EventBack();
-                end
+            -- One event per message, however fast the turn.
+            if delta > 0 then
+                sequencer.EventForward();
+            else
+                sequencer.EventBack();
             end
         elseif i == 3 then
             sequencer.quantiser.SetTimeDivision(grids[math.max(1, math.min(#grids, gridIndex() + delta))]);
