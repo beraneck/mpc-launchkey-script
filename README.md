@@ -31,12 +31,17 @@ encoders' targets on the screen.
 | Fader 9 | Master Out volume |
 | Buttons under faders 1-8 | Mute, in the track colour, flashing when muted; white for a track without colour |
 | Arm/Select (button 9) | Next bank |
+| Shift + Track < / > | Previous / next bank |
 
-Arm/Select steps through the banks of 8 tracks, then the returns, submixes and
-outputs, then back to tracks 1-8. Its colour shows where the faders are:
-white on tracks 1-8, green on the other track banks, blue on returns,
-submixes and outputs. Only the first 4 outputs are listed, Master Out being on
-fader 9.
+The bank is shared by the faders and the encoders in Mixer, as in Novation's
+DAW integrations. Arm/Select and Shift + Track step through the banks of 8
+tracks, then the returns, submixes and outputs, then back to tracks 1-8. The
+bank also follows the selected track when it leaves the bank: this is how the
+Mini, whose Shift + pad arrows select tracks, changes banks. Arm/Select's
+colour shows where the faders are: white on tracks 1-8, green on the other
+track banks, blue on returns, submixes and outputs. Only the first 4 outputs
+are listed. Master Out is among them, for the encoders: on that bank it is on
+two faders, its own and fader 9.
 
 The screen shows the track and its volume in dB while a fader moves.
 
@@ -48,13 +53,13 @@ script renames the modes on the keyboard's screen.
 | Keyboard mode | Shown as | MPC |
 | --- | --- | --- |
 | Plugin | Q-Links | The 16 Q-Links, 8 at a time, in one of six banks (see below) |
-| Mixer | Pan | Pan of the 8 tracks of the fader bank |
+| Mixer | Mixer | Volume (arrows beside the encoders: up) or pan (down) of the 8 tracks of the bank |
 | Sends | Sends | Encoders 1-4: sends 1-4 of the selected track |
 | Transport, custom modes | | Not used by the script |
 
 - In Plugin, Mixer and Sends the screen lists what the 8 encoders drive,
   abbreviated: the Q-Links of the bank, the tracks of the bank or the returns
-  ("Q-Links 3/6", "Pan 9-16", "Sends: Piano"). It follows the MPC when its
+  ("Q-Links 3/6", "Volume 9-16", "Sends: Piano"). It follows the MPC when its
   screen, plugin tab, track bank or selected track changes.
 - Touching an encoder shows its target and value on the screen; Shift + turn
   shows the Q-Link without changing it.
@@ -86,7 +91,8 @@ Jura change layout from one tab to another.
 
 ## Pads
 
-The pads follow the mode chosen on the keyboard (Shift + pads 9-16).
+The pads follow the mode chosen on the keyboard (Shift + pads 9-16). They
+start in DAW, Tracks.
 
 | Keyboard mode | Shown as | MPC |
 | --- | --- | --- |
@@ -112,8 +118,8 @@ The pads follow the mode chosen on the keyboard (Shift + pads 9-16).
 | Clip launch | Clips of row 1 | Clips of row 2 |
 | Scenes | Scenes 1-8 | Scenes 9-16 |
 
-- **Tracks** follows the fader bank and stays dark on returns, submixes and
-  outputs, which cannot be armed.
+- **Tracks** follows the fader bank. On returns, submixes and outputs the top
+  row selects them and the bottom row stays dark: they cannot be armed.
 - **Mute/Solo** follows the fader bank, returns, submixes and outputs included.
 - **Clip launch** shows its 8 x 2 window on the MPC clip matrix, labelled
   "Launchkey". Clips pulse when playing and flash when about to start or stop;
