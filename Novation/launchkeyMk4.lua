@@ -1233,6 +1233,40 @@ local function showScenes()
     end
 end
 
+-- Clips and scenes have listeners, as in Akai's MPK scripts: in Clip launch and Scenes the
+-- pads are redrawn on a change instead of being read again at every poll.
+local clipListeners = { dirty = false, bound = {} };
+do
+    local listenerId = deviceName .. "Clips";
+
+    function clipListeners.bind()
+        clipListeners.unbind();
+        local aperture = launchkeyMk4.clipMatrixAperture;
+        local properties = {};
+        for column = 0, 7 do
+            for row = 0, 1 do
+                table.insert(properties, aperture.clipProperties[column][row]);
+            end
+        end
+        for scene = 0, numScenes - 1 do
+            table.insert(properties, aperture.sceneProperties[scene]);
+        end
+        for _, cell in ipairs(properties) do
+            for _, property in ipairs({ cell.State, cell.Colour }) do
+                property:listen(function() clipListeners.dirty = true end, listenerId);
+                table.insert(clipListeners.bound, property);
+            end
+        end
+    end
+
+    function clipListeners.unbind()
+        for _, property in ipairs(clipListeners.bound) do
+            property:stopListening(listenerId);
+        end
+        clipListeners.bound = {};
+    end
+end
+
 -- Top row: mute, flashing when muted. Bottom row: solo, dim when off, pulsing yellow when on.
 -- The tracks of the fader bank, returns and submixes included.
 local function showMuteSolo()
@@ -1414,6 +1448,14 @@ local function pressPad(note)
 end
 
 local function pollPads()
+    if keyboardPadMode == padModeDaw
+            and (dawPadMode == dawPadModeClips or dawPadMode == dawPadModeScenes) then
+        if clipListeners.dirty then
+            clipListeners.dirty = false;
+            showPads();
+        end
+        return;
+    end
     if elapsedSince(lastPadPoll) >= padPollMs then
         lastPadPoll = launchkeyMk4.timer.Now();
         showPads();
@@ -1657,6 +1699,7 @@ function launchkeyMk4.OnLoad()
     -- Show() crashes MPC sooner or later, more often after the aperture shrank: the aperture
     -- is never drawn on the MPC screen, and keeps the rows the Scenes need.
     aperture.SetRows(numScenes);
+    clipListeners.bind();
     setKeyboardPadMode(padModeDaw);
 
     launchkeyMk4.timer.Start(timerIntervalMs);
@@ -1678,6 +1721,7 @@ function launchkeyMk4.OnUnload()
     end
     launchkeyMk4.mappings.controlSurface.RemoveCCToControl(buttonChannel, undoCC);
     unmapPads();
+    clipListeners.unbind();
     for _, note in ipairs(dawPadNotes()) do
         launchkeyMk4.midiOut.SendMIDINoteOn(padChannel, note, 0, dawPort);
     end
